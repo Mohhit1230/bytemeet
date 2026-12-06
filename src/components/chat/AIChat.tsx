@@ -1,13 +1,15 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useAIChat } from '@/hooks/useAIChat';
 import { useUploadArtifactMutation } from '@/hooks/queries';
 import { useAuth } from '@/hooks/useAuth';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useQuery } from '@apollo/client/react';
 import { GET_SUBJECT } from '@/lib/graphql/operations';
-import { useMemo } from 'react';
+import { getRoomCache, setRoomCache } from '@/lib/roomSessionCache';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 interface AIChatProps {
   subjectId: string;
@@ -36,7 +38,8 @@ interface SubjectData {
 }
 
 export function AIChat({ subjectId }: AIChatProps) {
-  const { messages, sending, isStreaming, streamingContent, sendMessage } = useAIChat(subjectId);
+  const { messages, loading, sending, isStreaming, streamingContent, sendMessage } =
+    useAIChat(subjectId);
   const uploadArtifactMutation = useUploadArtifactMutation(subjectId);
   const { user } = useAuth();
   const [inputValue, setInputValue] = useState('');
@@ -45,6 +48,11 @@ export function AIChat({ subjectId }: AIChatProps) {
   const [pendingMessage, setPendingMessage] = useState<PendingMessage | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [skipInitialAnimation] = useState(() =>
+    Boolean(getRoomCache<boolean>(subjectId, 'ai_chat_animated'))
+  );
+  const prevCountRef = useRef(skipInitialAnimation ? messages.length : 0);
+  const hasMarkedAnimatedRef = useRef(skipInitialAnimation);
 
   // Fetch subject details to get member avatars
   const { data: subjectData } = useQuery<SubjectData>(GET_SUBJECT, {
@@ -75,13 +83,23 @@ export function AIChat({ subjectId }: AIChatProps) {
     return map;
   }, [subjectData]);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  useIsomorphicLayoutEffect(() => {
+    if (skipInitialAnimation) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
+  }, [skipInitialAnimation]);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, streamingContent, pendingMessage]);
+    if (!loading && !hasMarkedAnimatedRef.current) {
+      hasMarkedAnimatedRef.current = true;
+      setRoomCache(subjectId, 'ai_chat_animated', true);
+    }
+
+    if (messages.length > prevCountRef.current || streamingContent || pendingMessage) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+    prevCountRef.current = messages.length;
+  }, [messages, loading, subjectId, streamingContent, pendingMessage]);
 
   // Clear pending message when real message appears
   useEffect(() => {

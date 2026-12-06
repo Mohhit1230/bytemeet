@@ -7,8 +7,10 @@
 
 'use client';
 
-import { useRef, useEffect } from 'react';
+import { useRef, useState, useEffect, useLayoutEffect } from 'react';
 import { MessageBubble } from './MessageBubble';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 interface Message {
   id: string;
@@ -24,17 +26,39 @@ interface MessageListProps {
   messages: Message[];
   loading: boolean;
   memberAvatars?: Map<string, string>;
+  skipInitialAnimation?: boolean;
 }
 
-export function MessageList({ messages, loading, memberAvatars }: MessageListProps) {
+export function MessageList({
+  messages,
+  loading,
+  memberAvatars,
+  skipInitialAnimation = false,
+}: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [initialIds] = useState<Set<string>>(() =>
+    skipInitialAnimation ? new Set(messages.map((m) => m.id)) : new Set()
+  );
+  const prevCountRef = useRef(skipInitialAnimation ? messages.length : 0);
 
   /**
-   * Auto-scroll to bottom when new messages arrive
+   * Jump instantly to bottom on revisit before paint
+   */
+  useIsomorphicLayoutEffect(() => {
+    if (skipInitialAnimation) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
+  }, [skipInitialAnimation]);
+
+  /**
+   * Smooth-scroll only on first load or when new messages arrive
    */
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messages.length > prevCountRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+    prevCountRef.current = messages.length;
   }, [messages]);
 
   if (loading) {
@@ -81,14 +105,18 @@ export function MessageList({ messages, loading, memberAvatars }: MessageListPro
       ) : (
         /* Messages */
         <>
-          {messages.map((message, index) => (
-            <MessageBubble
-              key={message.id}
-              message={message}
-              delay={index * 0.03}
-              avatarUrl={memberAvatars?.get(message.user_id)}
-            />
-          ))}
+          {messages.map((message, index) => {
+            const shouldAnimate = !initialIds.has(message.id);
+            return (
+              <MessageBubble
+                key={message.id}
+                message={message}
+                delay={shouldAnimate ? index * 0.03 : 0}
+                avatarUrl={memberAvatars?.get(message.user_id)}
+                animate={shouldAnimate}
+              />
+            );
+          })}
 
           {/* Scroll anchor */}
           <div ref={messagesEndRef} />

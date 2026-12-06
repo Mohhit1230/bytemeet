@@ -10,6 +10,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
 import type { Subject } from '@/types/database';
+import { clearDashboardSubjectsCache } from '@/lib/roomSessionCache';
 
 interface SubjectsData {
   owned: Subject[];
@@ -66,6 +67,7 @@ export function useCreateSubjectMutation() {
       throw new Error(response.data.message || 'Failed to create subject');
     },
     onSuccess: (newSubject) => {
+      clearDashboardSubjectsCache();
       // Optimistically update the cache
       queryClient.setQueryData<SubjectsData>(queryKeys.subjects.lists(), (old) => {
         if (!old) return { owned: [newSubject], joined: [], pending: [] };
@@ -101,6 +103,7 @@ export function useUpdateSubjectMutation() {
       throw new Error(response.data.message || 'Failed to update subject');
     },
     onSuccess: (updatedSubject, { id }) => {
+      clearDashboardSubjectsCache();
       // Update the cache
       queryClient.setQueryData<SubjectsData>(queryKeys.subjects.lists(), (old) => {
         if (!old) return old;
@@ -130,6 +133,7 @@ export function useRegenerateCodeMutation() {
       throw new Error(response.data.message || 'Failed to regenerate invite code');
     },
     onSuccess: (updatedSubject, id) => {
+      clearDashboardSubjectsCache();
       queryClient.setQueryData<SubjectsData>(queryKeys.subjects.lists(), (old) => {
         if (!old) return old;
         return {
@@ -156,6 +160,7 @@ export function useDeleteSubjectMutation() {
       throw new Error(response.data.message || 'Failed to delete subject');
     },
     onSuccess: (deletedId) => {
+      clearDashboardSubjectsCache();
       // Remove from cache
       queryClient.setQueryData<SubjectsData>(queryKeys.subjects.lists(), (old) => {
         if (!old) return old;

@@ -25,6 +25,7 @@ import {
   CHECK_EMAIL,
 } from '@/lib/graphql/operations';
 import { clearAuthCookies } from '@/lib/auth/cookies';
+import { clearDashboardSubjectsCache } from '@/lib/roomSessionCache';
 
 // =============================================================================
 // TYPES
@@ -361,6 +362,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       await client.clearStore();
       setUser(null);
       clearPersistedUser();
+      clearDashboardSubjectsCache();
       clearAuthCookies();
       router.push('/login');
     }

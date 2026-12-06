@@ -9,6 +9,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
+import { clearDashboardSubjectsCache } from '@/lib/roomSessionCache';
 
 interface PendingRequest {
   _id: string;
@@ -62,6 +63,7 @@ export function useJoinSubjectMutation() {
       }
     },
     onSuccess: () => {
+      clearDashboardSubjectsCache();
       // Invalidate subjects list to reflect the new pending/joined status
       queryClient.invalidateQueries({ queryKey: queryKeys.subjects.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });

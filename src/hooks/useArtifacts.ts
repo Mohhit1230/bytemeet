@@ -7,9 +7,9 @@
 
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useApolloClient } from '@apollo/client/react';
-import { useAuth } from '@/providers/AuthProvider';
+import { getRoomCache, setRoomCache } from '@/lib/roomSessionCache';
 import {
   GET_ARTIFACTS,
   GET_MY_ARTIFACTS,
@@ -93,22 +93,34 @@ export interface Artifact {
 
 export function useArtifacts(subjectId?: string) {
   const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
+  const [sessionArtifacts, setSessionArtifacts] = useState<Artifact[] | null>(() =>
+    subjectId ? getRoomCache<Artifact[]>(subjectId, 'artifacts') : null
+  );
+  const [refetching, setRefetching] = useState(false);
   const client = useApolloClient();
-  // const { user } = useAuth();
 
-  // Queries
+  const hasInitialSessionCache = useMemo(
+    () => Boolean(subjectId && getRoomCache<Artifact[]>(subjectId, 'artifacts') !== null),
+    [subjectId]
+  );
+
+  // Sync state if subjectId changes
+  useEffect(() => {
+    setSessionArtifacts(subjectId ? getRoomCache<Artifact[]>(subjectId, 'artifacts') : null);
+  }, [subjectId]);
+
+  // Queries (skipped when already cached in sessionStorage)
   const {
     data: artifactsData,
-    loading,
+    loading: queryLoading,
     error,
-    refetch,
   } = useQuery<any>(subjectId ? GET_ARTIFACTS : GET_MY_ARTIFACTS, {
     variables: {
       subjectId: subjectId || '',
       filter: {},
     },
-    skip: !subjectId,
-    fetchPolicy: 'cache-and-network',
+    skip: !subjectId || hasInitialSessionCache,
+    fetchPolicy: 'network-only',
   });
 
   const normalizeArtifact = useCallback((artifact: any): Artifact => {
@@ -139,6 +151,19 @@ export function useArtifacts(subjectId?: string) {
       updatedAt: artifact.createdAt,
     };
   }, []);
+
+  // Persist first fetch into sessionStorage
+  useEffect(() => {
+    if (!subjectId || !artifactsData) return;
+    const rawList =
+      artifactsData?.artifacts?.nodes ||
+      artifactsData?.artifacts ||
+      artifactsData?.myArtifacts ||
+      [];
+    const normalized = rawList.map(normalizeArtifact);
+    setSessionArtifacts(normalized);
+    setRoomCache(subjectId, 'artifacts', normalized);
+  }, [subjectId, artifactsData, normalizeArtifact]);
 
   // Mutations
   const [createMutation] = useMutation<any>(CREATE_ARTIFACT);
@@ -179,7 +204,14 @@ export function useArtifacts(subjectId?: string) {
             }
           },
         });
-        return normalizeArtifact(data.createArtifact);
+        const normalized = normalizeArtifact(data.createArtifact);
+        if (subjectId) {
+          const current = getRoomCache<Artifact[]>(subjectId, 'artifacts') || [];
+          const updated = [normalized, ...current.filter((a) => a.id !== normalized.id)];
+          setSessionArtifacts(updated);
+          setRoomCache(subjectId, 'artifacts', updated);
+        }
+        return normalized;
       } catch (err) {
         console.error('Error creating artifact:', err);
         throw err;
@@ -194,8 +226,14 @@ export function useArtifacts(subjectId?: string) {
       await deleteMutation({
         variables: { id },
       });
+      if (subjectId) {
+        const current = getRoomCache<Artifact[]>(subjectId, 'artifacts') || [];
+        const updated = current.filter((a) => a.id !== id && a._id !== id);
+        setSessionArtifacts(updated);
+        setRoomCache(subjectId, 'artifacts', updated);
+      }
     },
-    [deleteMutation]
+    [deleteMutation, subjectId]
   );
 
   // Get Single Artifact
@@ -253,13 +291,45 @@ export function useArtifacts(subjectId?: string) {
     [trackDownloadMutation]
   );
 
-  return {
-    artifacts: (
+  const refetch = useCallback(async () => {
+    if (!subjectId) return null;
+    setRefetching(true);
+    try {
+      const result = await client.query<any>({
+        query: GET_ARTIFACTS,
+        variables: {
+          subjectId,
+          filter: {},
+        },
+        fetchPolicy: 'network-only',
+      });
+      const rawList =
+        result.data?.artifacts?.nodes ||
+        result.data?.artifacts ||
+        [];
+      const normalized = rawList.map(normalizeArtifact);
+      setSessionArtifacts(normalized);
+      setRoomCache(subjectId, 'artifacts', normalized);
+      return result;
+    } finally {
+      setRefetching(false);
+    }
+  }, [client, subjectId, normalizeArtifact]);
+
+  const resolvedArtifacts = useMemo(() => {
+    if (sessionArtifacts !== null) return sessionArtifacts;
+    return (
       artifactsData?.artifacts?.nodes ||
       artifactsData?.artifacts ||
       artifactsData?.myArtifacts ||
       []
-    ).map(normalizeArtifact),
+    ).map(normalizeArtifact);
+  }, [sessionArtifacts, artifactsData, normalizeArtifact]);
+
+  const loading = refetching || (!hasInitialSessionCache && sessionArtifacts === null && queryLoading);
+
+  return {
+    artifacts: resolvedArtifacts,
     activeArtifact,
     loading,
     error,

@@ -9,13 +9,15 @@
 
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useChat } from '@/hooks/useChat';
 import { MessageList } from './MessageList';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuery } from '@apollo/client/react';
 import { GET_SUBJECT } from '@/lib/graphql/operations';
-import { useMemo } from 'react';
+import { getRoomCache, setRoomCache } from '@/lib/roomSessionCache';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 interface FriendsChatProps {
   subjectId: string;
@@ -26,6 +28,11 @@ export function FriendsChat({ subjectId }: FriendsChatProps) {
   const { user: _user } = useAuth();
   const [inputValue, setInputValue] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [skipInitialAnimation] = useState(() =>
+    Boolean(getRoomCache<boolean>(subjectId, 'friend_chat_animated'))
+  );
+  const prevCountRef = useRef(skipInitialAnimation ? messages.length : 0);
+  const hasMarkedAnimatedRef = useRef(skipInitialAnimation);
 
   // Fetch subject details to get member avatars
   const { data: subjectData } = useQuery<{
@@ -70,9 +77,23 @@ export function FriendsChat({ subjectId }: FriendsChatProps) {
     };
   }, [subjectId, subscribeToMessages]);
 
+  useIsomorphicLayoutEffect(() => {
+    if (skipInitialAnimation) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
+  }, [skipInitialAnimation]);
+
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    if (!loading && !hasMarkedAnimatedRef.current) {
+      hasMarkedAnimatedRef.current = true;
+      setRoomCache(subjectId, 'friend_chat_animated', true);
+    }
+
+    if (messages.length > prevCountRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+    prevCountRef.current = messages.length;
+  }, [messages, loading, subjectId]);
 
   const handleSend = async () => {
     if (!inputValue.trim()) return;
@@ -132,7 +153,12 @@ export function FriendsChat({ subjectId }: FriendsChatProps) {
           </div>
         ) : (
           <div className="space-y-4">
-            <MessageList messages={messages} loading={loading} memberAvatars={memberAvatars} />
+            <MessageList
+              messages={messages}
+              loading={loading}
+              memberAvatars={memberAvatars}
+              skipInitialAnimation={skipInitialAnimation}
+            />
             <div ref={messagesEndRef} />
           </div>
         )}

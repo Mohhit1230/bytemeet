@@ -1,7 +1,9 @@
 'use client';
 
-import React, { createContext, useContext, useLayoutEffect } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { gsap } from '@/lib/gsap';
+import { markVisitedOtherRoute } from '@/lib/navigationState';
 
 const GSAPContext = createContext<typeof gsap | null>(null);
 
@@ -14,11 +16,19 @@ export const useGSAPClient = () => {
 };
 
 export const GSAPProvider = ({ children }: { children: React.ReactNode }) => {
+  const pathname = usePathname();
+
   useLayoutEffect(() => {
     gsap.config({
       nullTargetWarn: false,
     });
   }, []);
+
+  useEffect(() => {
+    if (pathname && pathname !== '/') {
+      markVisitedOtherRoute();
+    }
+  }, [pathname]);
 
   return <GSAPContext.Provider value={gsap}>{children}</GSAPContext.Provider>;
 };

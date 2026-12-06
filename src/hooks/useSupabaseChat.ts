@@ -34,60 +34,53 @@ export function useSupabaseChat(subjectId: string) {
     saveToCache,
     addMessageToCache,
   } = useCachedMessages(subjectId);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCached = getFromCache();
+  const [messages, setMessages] = useState<Message[]>(initialCached ?? []);
+  const [loading, setLoading] = useState(initialCached === null);
   const [error, setError] = useState<string | null>(null);
 
   /**
-   * Fetch initial messages
+   * Fetch initial messages (served from sessionStorage after first load)
    */
-  const fetchMessages = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  const fetchMessages = useCallback(
+    async (force = false) => {
+      try {
+        setError(null);
 
-      // Try to load from cache first
-      const cached = getFromCache();
-      if (cached && cached.length > 0) {
-        setMessages(cached);
-        setLoading(false);
+        if (!force) {
+          const cached = getFromCache();
+          if (cached !== null) {
+            setMessages(cached);
+            setLoading(false);
+            return;
+          }
+        }
 
-        // Still fetch from Supabase in background to get updates
-        const { data } = await supabase
+        setLoading(true);
+
+        // No cache (or forced refresh), fetch from Supabase
+        const { data, error: fetchError } = await supabase
           .from('friend_messages')
           .select('*')
           .eq('subject_id', subjectId)
           .order('created_at', { ascending: true })
           .limit(100);
 
-        if (data && data.length > 0) {
-          setMessages(data);
-          saveToCache(data);
-        }
-        return;
+        if (fetchError) throw fetchError;
+
+        const messageData = data || [];
+        setMessages(messageData);
+        saveToCache(messageData);
+      } catch (err: unknown) {
+        const e = err instanceof Error ? err : new Error('Unknown error');
+        console.error('Fetch messages error:', e);
+        setError(e.message);
+      } finally {
+        setLoading(false);
       }
-
-      // No cache, fetch from Supabase
-      const { data, error: fetchError } = await supabase
-        .from('friend_messages')
-        .select('*')
-        .eq('subject_id', subjectId)
-        .order('created_at', { ascending: true })
-        .limit(100);
-
-      if (fetchError) throw fetchError;
-
-      const messageData = data || [];
-      setMessages(messageData);
-      saveToCache(messageData);
-    } catch (err: unknown) {
-      const e = err instanceof Error ? err : new Error('Unknown error');
-      console.error('Fetch messages error:', e);
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [subjectId, getFromCache, saveToCache]);
+    },
+    [subjectId, getFromCache, saveToCache]
+  );
 
   /**
    * Send a message
@@ -132,7 +125,9 @@ export function useSupabaseChat(subjectId: string) {
         },
         (payload) => {
           const newMessage = payload.new as Message;
-          setMessages((prev) => [...prev, newMessage]);
+          setMessages((prev) =>
+            prev.some((m) => m.id === newMessage.id) ? prev : [...prev, newMessage]
+          );
           addMessageToCache(newMessage);
         }
       )
@@ -144,12 +139,14 @@ export function useSupabaseChat(subjectId: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjectId, fetchMessages]);
 
+  const refetch = useCallback(() => fetchMessages(true), [fetchMessages]);
+
   return {
     messages,
     loading,
     error,
     sendMessage,
-    refetch: fetchMessages,
+    refetch,
   };
 }
 

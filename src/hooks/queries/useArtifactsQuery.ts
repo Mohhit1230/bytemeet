@@ -10,6 +10,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
 import { useAuth } from '@/hooks/useAuth';
+import { removeRoomCache } from '@/lib/roomSessionCache';
 
 // Artifact types
 export type ArtifactType = 'code' | 'image' | 'pdf' | 'diagram' | 'markdown' | 'html';
@@ -184,6 +185,7 @@ export function useUploadArtifactMutation(subjectId: string) {
       throw new Error(response.data.message || 'Failed to upload file');
     },
     onSuccess: (newArtifact) => {
+      removeRoomCache(subjectId, 'artifacts');
       queryClient.setQueryData<Artifact[]>(queryKeys.artifacts.bySubject(subjectId), (old) => {
         if (!old) return [newArtifact];
         return [newArtifact, ...old];

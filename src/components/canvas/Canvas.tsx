@@ -75,6 +75,7 @@ export function Canvas({ subjectId }: CanvasProps) {
     setUploading(true);
     try {
       await uploadArtifactMutation.mutateAsync({ file });
+      await refetchArtifacts();
       // Reset file input
       e.target.value = '';
     } catch (err) {

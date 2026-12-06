@@ -7,8 +7,14 @@
 
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useApolloClient } from '@apollo/client/react';
+import { useAuth } from '@/hooks/useAuth';
+import {
+  getDashboardSubjectsCache,
+  setDashboardSubjectsCache,
+  clearDashboardSubjectsCache,
+} from '@/lib/roomSessionCache';
 import {
   GET_MY_SUBJECTS,
   GET_SUBJECT,
@@ -59,16 +65,58 @@ export interface Subject {
   createdAt: string;
 }
 
+interface CachedSubjectsData {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  owned: any[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  joined: any[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  pending: any[];
+}
+
 export function useSubjects() {
   const client = useApolloClient();
+  const { user } = useAuth();
+  const userId = user?.id || user?._id || '';
 
-  // Query my subjects
-  const { data, loading, error, refetch } = useQuery<any>(GET_MY_SUBJECTS, {
-    fetchPolicy: 'cache-and-network',
+  const [sessionSubjects, setSessionSubjects] = useState<CachedSubjectsData | null>(() =>
+    userId ? getDashboardSubjectsCache<CachedSubjectsData>(userId) : null
+  );
+  const [refetching, setRefetching] = useState(false);
+
+  const hasInitialSessionCache = useMemo(
+    () => Boolean(userId && getDashboardSubjectsCache<CachedSubjectsData>(userId) !== null),
+    [userId]
+  );
+
+  useEffect(() => {
+    setSessionSubjects(userId ? getDashboardSubjectsCache<CachedSubjectsData>(userId) : null);
+  }, [userId]);
+
+  // Query my subjects (skipped when already cached in sessionStorage)
+  const {
+    data,
+    loading: queryLoading,
+    error,
+  } = useQuery<any>(GET_MY_SUBJECTS, {
+    skip: !userId || hasInitialSessionCache,
+    fetchPolicy: 'cache-first',
   });
 
+  // Persist first fetch into sessionStorage
+  useEffect(() => {
+    if (!userId || !data?.mySubjects) return;
+    const payload: CachedSubjectsData = {
+      owned: data.mySubjects.owned || [],
+      joined: data.mySubjects.joined || [],
+      pending: data.mySubjects.pending || [],
+    };
+    setSessionSubjects(payload);
+    setDashboardSubjectsCache(userId, payload);
+  }, [userId, data]);
+
   // Debug logging
-  console.log('[useSubjects] loading:', loading, 'data:', data, 'error:', error?.message);
+  console.log('[useSubjects] loading:', queryLoading, 'data:', data, 'error:', error?.message);
 
   // Mutations
   const [createMutation] = useMutation<any>(CREATE_SUBJECT);
@@ -87,9 +135,10 @@ export function useSubjects() {
         variables: { input: { name, description } },
         refetchQueries: [{ query: GET_MY_SUBJECTS }],
       });
+      clearDashboardSubjectsCache(userId || undefined);
       return data?.createSubject;
     },
-    [createMutation]
+    [createMutation, userId]
   );
 
   // Update subject
@@ -99,9 +148,10 @@ export function useSubjects() {
         variables: { id, input: updates },
         refetchQueries: [{ query: GET_SUBJECT, variables: { id } }],
       });
+      clearDashboardSubjectsCache(userId || undefined);
       return data?.updateSubject;
     },
-    [updateMutation]
+    [updateMutation, userId]
   );
 
   // Delete subject
@@ -111,8 +161,9 @@ export function useSubjects() {
         variables: { id },
         refetchQueries: [{ query: GET_MY_SUBJECTS }],
       });
+      clearDashboardSubjectsCache(userId || undefined);
     },
-    [deleteMutation]
+    [deleteMutation, userId]
   );
 
   // Join subject
@@ -122,9 +173,10 @@ export function useSubjects() {
         variables: { inviteCode },
         refetchQueries: [{ query: GET_MY_SUBJECTS }],
       });
+      clearDashboardSubjectsCache(userId || undefined);
       return data?.joinSubject;
     },
-    [joinMutation]
+    [joinMutation, userId]
   );
 
   // Regenerate invite code
@@ -184,12 +236,41 @@ export function useSubjects() {
     [client]
   );
 
+  const refetch = useCallback(async () => {
+    if (!userId) return null;
+    setRefetching(true);
+    try {
+      const result = await client.query<any>({
+        query: GET_MY_SUBJECTS,
+        fetchPolicy: 'network-only',
+      });
+      if (result.data?.mySubjects) {
+        const payload: CachedSubjectsData = {
+          owned: result.data.mySubjects.owned || [],
+          joined: result.data.mySubjects.joined || [],
+          pending: result.data.mySubjects.pending || [],
+        };
+        setSessionSubjects(payload);
+        setDashboardSubjectsCache(userId, payload);
+      }
+      return result;
+    } finally {
+      setRefetching(false);
+    }
+  }, [client, userId]);
+
+  const resolvedSubjects: CachedSubjectsData = sessionSubjects ?? {
+    owned: data?.mySubjects?.owned || [],
+    joined: data?.mySubjects?.joined || [],
+    pending: data?.mySubjects?.pending || [],
+  };
+
+  const loading =
+    refetching ||
+    (!userId ? true : !hasInitialSessionCache && sessionSubjects === null && queryLoading);
+
   return {
-    subjects: {
-      owned: data?.mySubjects?.owned || [],
-      joined: data?.mySubjects?.joined || [],
-      pending: data?.mySubjects?.pending || [],
-    },
+    subjects: resolvedSubjects,
     loading,
     error,
     refetch,

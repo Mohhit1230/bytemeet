@@ -9,6 +9,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import { useState, useEffect, useCallback } from 'react';
+import { getRoomCache, setRoomCache, removeRoomCache } from '@/lib/roomSessionCache';
 
 interface Message {
   id: string;
@@ -25,8 +26,6 @@ interface CacheEntry {
   timestamp: number;
 }
 
-// In-memory cache (simulates Redis)
-const messageCache = new Map<string, CacheEntry>();
 const CACHE_DURATION = 2 * 24 * 60 * 60 * 1000; // 2 days in milliseconds
 const MAX_CACHED_MESSAGES = 100;
 
@@ -34,10 +33,10 @@ export function useCachedMessages(subjectId: string) {
   const [cachedMessages, setCachedMessages] = useState<Message[]>([]);
 
   /**
-   * Get messages from cache
+   * Get messages from sessionStorage cache
    */
   const getFromCache = useCallback((): Message[] | null => {
-    const entry = messageCache.get(subjectId);
+    const entry = getRoomCache<CacheEntry>(subjectId, 'friend_messages');
 
     if (!entry) return null;
 
@@ -45,7 +44,7 @@ export function useCachedMessages(subjectId: string) {
     const isExpired = Date.now() - entry.timestamp > CACHE_DURATION;
 
     if (isExpired) {
-      messageCache.delete(subjectId);
+      removeRoomCache(subjectId, 'friend_messages');
       return null;
     }
 
@@ -53,14 +52,14 @@ export function useCachedMessages(subjectId: string) {
   }, [subjectId]);
 
   /**
-   * Save messages to cache
+   * Save messages to sessionStorage cache
    */
   const saveToCache = useCallback(
     (messages: Message[]) => {
       // Only cache the most recent messages
       const messagesToCache = messages.slice(-MAX_CACHED_MESSAGES);
 
-      messageCache.set(subjectId, {
+      setRoomCache<CacheEntry>(subjectId, 'friend_messages', {
         messages: messagesToCache,
         timestamp: Date.now(),
       });
@@ -71,22 +70,25 @@ export function useCachedMessages(subjectId: string) {
   );
 
   /**
-   * Add a single message to cache
+   * Add a single message to sessionStorage cache
    */
   const addMessageToCache = useCallback(
     (message: Message) => {
-      const entry = messageCache.get(subjectId);
+      const entry = getRoomCache<CacheEntry>(subjectId, 'friend_messages');
+      const existing = entry ? entry.messages : [];
 
-      if (entry) {
-        const updatedMessages = [...entry.messages, message].slice(-MAX_CACHED_MESSAGES);
-
-        messageCache.set(subjectId, {
-          messages: updatedMessages,
-          timestamp: Date.now(),
-        });
-
-        setCachedMessages(updatedMessages);
+      if (existing.some((m) => m.id === message.id)) {
+        return;
       }
+
+      const updatedMessages = [...existing, message].slice(-MAX_CACHED_MESSAGES);
+
+      setRoomCache<CacheEntry>(subjectId, 'friend_messages', {
+        messages: updatedMessages,
+        timestamp: Date.now(),
+      });
+
+      setCachedMessages(updatedMessages);
     },
     [subjectId]
   );
@@ -95,7 +97,7 @@ export function useCachedMessages(subjectId: string) {
    * Clear cache for subject
    */
   const clearCache = useCallback(() => {
-    messageCache.delete(subjectId);
+    removeRoomCache(subjectId, 'friend_messages');
     setCachedMessages([]);
   }, [subjectId]);
 

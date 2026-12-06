@@ -21,6 +21,26 @@ import {
 } from 'livekit-client';
 import { useMutation } from '@apollo/client/react';
 import { GENERATE_VIDEO_TOKEN } from '@/lib/graphql/operations';
+import { getRoomCache, setRoomCache, removeRoomCache } from '@/lib/roomSessionCache';
+
+interface CachedVideoToken {
+  token: string;
+  username: string;
+}
+
+function isTokenUsable(token: string): boolean {
+  try {
+    const payloadSegment = token.split('.')[1];
+    if (!payloadSegment) return false;
+    const base64 = payloadSegment.replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = JSON.parse(atob(base64)) as { exp?: number };
+    if (typeof decoded.exp !== 'number') return true;
+    // Keep at least a 60s buffer before expiration
+    return decoded.exp * 1000 > Date.now() + 60_000;
+  } catch {
+    return false;
+  }
+}
 
 export interface Participant {
   id: string;
@@ -157,6 +177,23 @@ export function useLiveKit({
   // CONNECTION
   // =============================================================================
 
+  const fetchFreshToken = useCallback(async () => {
+    const { data } = await generateTokenMutation({
+      variables: { roomName },
+    });
+
+    if (!data?.generateVideoToken?.success || !data?.generateVideoToken?.token) {
+      throw new Error('Failed to get video token');
+    }
+
+    const freshToken = data.generateVideoToken.token as string;
+    setRoomCache<CachedVideoToken>(roomName, 'video_token', {
+      token: freshToken,
+      username,
+    });
+    return freshToken;
+  }, [generateTokenMutation, roomName, username]);
+
   const connect = useCallback(async () => {
     if (isConnecting || isConnected) return;
 
@@ -164,115 +201,124 @@ export function useLiveKit({
     setError(null);
 
     try {
-      // Get token from GraphQL API
-      const { data } = await generateTokenMutation({
-        variables: { roomName },
-      });
+      const cached = getRoomCache<CachedVideoToken>(roomName, 'video_token');
+      let usedCachedToken = Boolean(
+        cached && cached.username === username && isTokenUsable(cached.token)
+      );
+      let token = usedCachedToken ? cached!.token : await fetchFreshToken();
 
-      if (!data?.generateVideoToken?.success || !data?.generateVideoToken?.token) {
-        throw new Error('Failed to get video token');
-      }
-
-      const token = data.generateVideoToken.token;
-
-      // Create room instance with proper settings
-      const newRoom = new Room({
-        adaptiveStream: true,
-        dynacast: true,
-        videoCaptureDefaults: {
-          resolution: VideoPresets.h720.resolution,
-        },
-        publishDefaults: {
-          videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360],
-        },
-      });
-
-      // Set up event listeners BEFORE connecting
-      newRoom
-        .on(RoomEvent.Connected, () => {
-          console.log('Room connected successfully');
-          setIsConnected(true);
-          setIsConnecting(false);
-          updateParticipants(newRoom);
-        })
-        .on(RoomEvent.Disconnected, (reason) => {
-          console.log('Room disconnected:', reason);
-          setIsConnected(false);
-          setParticipants([]);
-          setScreenShareTrack(null);
-        })
-        .on(RoomEvent.ParticipantConnected, (participant) => {
-          console.log('Participant joined:', participant.identity);
-          updateParticipants(newRoom);
-          if (onParticipantJoined) {
-            onParticipantJoined({
-              id: participant.sid,
-              username: participant.identity,
-              isLocal: false,
-              isSpeaking: false,
-              isMuted: true,
-              isCameraOff: true,
-              isScreenSharing: false,
-              videoTrack: null,
-              audioTrack: null,
-              screenTrack: null,
-            });
-          }
-        })
-        .on(RoomEvent.ParticipantDisconnected, (participant) => {
-          console.log('Participant left:', participant.identity);
-          updateParticipants(newRoom);
-          if (onParticipantLeft) {
-            onParticipantLeft(participant.sid);
-          }
-        })
-        .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-          console.log('Track subscribed:', track.kind, 'from', participant.identity);
-          updateParticipants(newRoom);
-        })
-        .on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
-          console.log('Track unsubscribed:', track.kind, 'from', participant.identity);
-          updateParticipants(newRoom);
-        })
-        .on(RoomEvent.TrackPublished, (publication, participant) => {
-          console.log('Track published:', publication.kind, 'from', participant.identity);
-          updateParticipants(newRoom);
-        })
-        .on(RoomEvent.TrackUnpublished, (publication, participant) => {
-          console.log('Track unpublished:', publication.kind, 'from', participant.identity);
-          updateParticipants(newRoom);
-        })
-        .on(RoomEvent.ActiveSpeakersChanged, () => {
-          updateParticipants(newRoom);
-        })
-        .on(RoomEvent.LocalTrackPublished, (publication) => {
-          console.log('Local track published:', publication.kind, publication.source);
-          // Update state based on what was published
-          if (publication.source === Track.Source.Camera) {
-            setIsCameraOff(false);
-          } else if (publication.source === Track.Source.Microphone) {
-            setIsMuted(false);
-          } else if (publication.source === Track.Source.ScreenShare) {
-            setIsScreenSharing(true);
-          }
-          updateParticipants(newRoom);
-        })
-        .on(RoomEvent.LocalTrackUnpublished, (publication) => {
-          console.log('Local track unpublished:', publication.kind, publication.source);
-          // Update state based on what was unpublished
-          if (publication.source === Track.Source.Camera) {
-            setIsCameraOff(true);
-          } else if (publication.source === Track.Source.Microphone) {
-            setIsMuted(true);
-          } else if (publication.source === Track.Source.ScreenShare) {
-            setIsScreenSharing(false);
-          }
-          updateParticipants(newRoom);
+      const createAndBindRoom = () => {
+        const newRoom = new Room({
+          adaptiveStream: true,
+          dynacast: true,
+          videoCaptureDefaults: {
+            resolution: VideoPresets.h720.resolution,
+          },
+          publishDefaults: {
+            videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360],
+          },
         });
 
-      // Connect to room
+        // Set up event listeners BEFORE connecting
+        newRoom
+          .on(RoomEvent.Connected, () => {
+            console.log('Room connected successfully');
+            setIsConnected(true);
+            setIsConnecting(false);
+            updateParticipants(newRoom);
+          })
+          .on(RoomEvent.Disconnected, (reason) => {
+            console.log('Room disconnected:', reason);
+            setIsConnected(false);
+            setParticipants([]);
+            setScreenShareTrack(null);
+          })
+          .on(RoomEvent.ParticipantConnected, (participant) => {
+            console.log('Participant joined:', participant.identity);
+            updateParticipants(newRoom);
+            if (onParticipantJoined) {
+              onParticipantJoined({
+                id: participant.sid,
+                username: participant.identity,
+                isLocal: false,
+                isSpeaking: false,
+                isMuted: true,
+                isCameraOff: true,
+                isScreenSharing: false,
+                videoTrack: null,
+                audioTrack: null,
+                screenTrack: null,
+              });
+            }
+          })
+          .on(RoomEvent.ParticipantDisconnected, (participant) => {
+            console.log('Participant left:', participant.identity);
+            updateParticipants(newRoom);
+            if (onParticipantLeft) {
+              onParticipantLeft(participant.sid);
+            }
+          })
+          .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+            console.log('Track subscribed:', track.kind, 'from', participant.identity);
+            updateParticipants(newRoom);
+          })
+          .on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
+            console.log('Track unsubscribed:', track.kind, 'from', participant.identity);
+            updateParticipants(newRoom);
+          })
+          .on(RoomEvent.TrackPublished, (publication, participant) => {
+            console.log('Track published:', publication.kind, 'from', participant.identity);
+            updateParticipants(newRoom);
+          })
+          .on(RoomEvent.TrackUnpublished, (publication, participant) => {
+            console.log('Track unpublished:', publication.kind, 'from', participant.identity);
+            updateParticipants(newRoom);
+          })
+          .on(RoomEvent.ActiveSpeakersChanged, () => {
+            updateParticipants(newRoom);
+          })
+          .on(RoomEvent.LocalTrackPublished, (publication) => {
+            console.log('Local track published:', publication.kind, publication.source);
+            // Update state based on what was published
+            if (publication.source === Track.Source.Camera) {
+              setIsCameraOff(false);
+            } else if (publication.source === Track.Source.Microphone) {
+              setIsMuted(false);
+            } else if (publication.source === Track.Source.ScreenShare) {
+              setIsScreenSharing(true);
+            }
+            updateParticipants(newRoom);
+          })
+          .on(RoomEvent.LocalTrackUnpublished, (publication) => {
+            console.log('Local track unpublished:', publication.kind, publication.source);
+            // Update state based on what was unpublished
+            if (publication.source === Track.Source.Camera) {
+              setIsCameraOff(true);
+            } else if (publication.source === Track.Source.Microphone) {
+              setIsMuted(true);
+            } else if (publication.source === Track.Source.ScreenShare) {
+              setIsScreenSharing(false);
+            }
+            updateParticipants(newRoom);
+          });
+
+        return newRoom;
+      };
+
       const livekitUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL || 'ws://localhost:7880';
-      await newRoom.connect(livekitUrl, token);
+      let newRoom = createAndBindRoom();
+
+      try {
+        await newRoom.connect(livekitUrl, token);
+      } catch (connectErr) {
+        if (!usedCachedToken) throw connectErr;
+        // Cached token might have been invalidated; clear cache and retry once
+        removeRoomCache(roomName, 'video_token');
+        usedCachedToken = false;
+        token = await fetchFreshToken();
+        newRoom = createAndBindRoom();
+        await newRoom.connect(livekitUrl, token);
+      }
 
       setRoom(newRoom);
       roomRef.current = newRoom;
@@ -290,7 +336,8 @@ export function useLiveKit({
     isConnecting,
     isConnected,
     roomName,
-    generateTokenMutation,
+    username,
+    fetchFreshToken,
     updateParticipants,
     onParticipantJoined,
     onParticipantLeft,

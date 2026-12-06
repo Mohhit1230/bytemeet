@@ -26,25 +26,31 @@ interface MessageBubbleProps {
   message: Message;
   delay?: number;
   avatarUrl?: string; // Add avatarUrl prop
+  animate?: boolean;
 }
 
-export function MessageBubble({ message, delay = 0, avatarUrl }: MessageBubbleProps) {
+export function MessageBubble({
+  message,
+  delay = 0,
+  avatarUrl,
+  animate = true,
+}: MessageBubbleProps) {
   const { user } = useAuth();
   const bubbleRef = useRef<HTMLDivElement>(null);
   const isOwnMessage = user?._id === message.user_id || String(user?._id) === String(message.user_id);
 
   /**
-   * GSAP slide-in animation
+   * GSAP slide-in animation (only when animate is true)
    */
   useEffect(() => {
-    if (bubbleRef.current) {
+    if (animate && bubbleRef.current) {
       gsap.fromTo(
         bubbleRef.current,
         { y: 10, opacity: 0 },
         { y: 0, opacity: 1, duration: 0.3, delay, ease: 'power2.out' }
       );
     }
-  }, [delay]);
+  }, [delay, animate]);
 
   /**
    * Format timestamp

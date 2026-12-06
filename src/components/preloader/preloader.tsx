@@ -71,11 +71,11 @@ export default function Preloader({ onComplete, duration = 2 }: PreloaderProps) 
     };
   }, [duration, onComplete]);
 
-  const labels = ['B', 'Y', 'T', 'E', 'ME', 'ET'];
+  const labels = ['B', 'Y', 'T', 'E', 'M','E' ,'E','T'];
 
   return (
     <div ref={rootRef} className="fixed inset-0 z-[100] overflow-hidden">
-      <div className="grid h-full w-full grid-cols-6">
+      <div className="grid h-full w-full grid-cols-8">
         {labels.map((label, i) => (
            <div
             

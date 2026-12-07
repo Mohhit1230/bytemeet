@@ -7,6 +7,7 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import axios from 'axios';
 import api from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
 import { useAuth } from '@/hooks/useAuth';
@@ -158,7 +159,15 @@ export function useUploadArtifactMutation(subjectId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ file, title }: { file: File; title?: string }) => {
+    mutationFn: async ({
+      file,
+      title,
+      onProgress,
+    }: {
+      file: File;
+      title?: string;
+      onProgress?: (percent: number) => void;
+    }) => {
       // Determine type from file
       let type: ArtifactType = 'image';
       if (file.type.includes('pdf')) type = 'pdf';
@@ -166,23 +175,64 @@ export function useUploadArtifactMutation(subjectId: string) {
         type = 'code';
       else if (file.type.includes('image')) type = 'image';
 
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('subjectId', subjectId);
-      formData.append('type', type);
-      formData.append('title', title || file.name);
-      formData.append('fileName', file.name);
+      onProgress?.(2);
 
-      const response = await api.post('/artifacts/upload', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
+      // Get Cloudinary signature for direct browser upload (enables real network progress)
+      const sigResponse = await api.get('/artifacts/upload-signature');
+      const sigData = sigResponse.data?.data as
+        | {
+            signature: string;
+            timestamp: number;
+            folder: string;
+            cloudName: string;
+            apiKey: string;
+          }
+        | undefined;
+
+      if (!sigData?.signature || !sigData.cloudName || !sigData.apiKey) {
+        throw new Error('Failed to initialize file upload');
+      }
+
+      const cloudinaryForm = new FormData();
+      cloudinaryForm.append('file', file);
+      cloudinaryForm.append('api_key', sigData.apiKey);
+      cloudinaryForm.append('timestamp', String(sigData.timestamp));
+      cloudinaryForm.append('signature', sigData.signature);
+      cloudinaryForm.append('folder', sigData.folder);
+
+      const cloudinaryRes = await axios.post<{ secure_url: string }>(
+        `https://api.cloudinary.com/v1_1/${sigData.cloudName}/auto/upload`,
+        cloudinaryForm,
+        {
+          onUploadProgress: (progressEvent) => {
+            if (!onProgress) return;
+            const total = progressEvent.total ?? file.size;
+            if (total > 0) {
+              const ratio = Math.min(1, progressEvent.loaded / total);
+              // Reserve 92-100% for saving the artifact record & refreshing list
+              const percent = Math.min(92, Math.max(2, Math.round(2 + ratio * 90)));
+              onProgress(percent);
+            }
+          },
+        }
+      );
+
+      onProgress?.(95);
+
+      const createResponse = await api.post('/artifacts', {
+        subjectId,
+        type,
+        title: title || file.name,
+        fileUrl: cloudinaryRes.data.secure_url,
+        fileName: file.name,
+        fileSize: file.size,
       });
 
-      if (response.data.success) {
-        return response.data.data as Artifact;
+      if (createResponse.data.success) {
+        onProgress?.(98);
+        return createResponse.data.data as Artifact;
       }
-      throw new Error(response.data.message || 'Failed to upload file');
+      throw new Error(createResponse.data.message || 'Failed to upload file');
     },
     onSuccess: (newArtifact) => {
       removeRoomCache(subjectId, 'artifacts');

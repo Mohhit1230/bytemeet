@@ -1,907 +1,1100 @@
 /**
  * Room Settings Page
  *
- * Comprehensive settings page for subject/room management
- * with categories: General, Members, Notifications, Privacy, Danger Zone
+ * Structured dark settings workspace with pitch-black sidebar, top navbar,
+ * dark-blue obsidian cards (#111520), and crisp #141926 active nav selection
  */
 
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import gsap from 'gsap';
 import { useQuery } from '@tanstack/react-query';
 import { useApolloClient, useMutation as useApolloMutation } from '@apollo/client/react';
 import {
-    GET_SUBJECT,
-    PROMOTE_TO_OWNER,
-    DEMOTE_OWNER,
+  GET_SUBJECT,
+  PROMOTE_TO_OWNER,
+  DEMOTE_OWNER,
 } from '@/lib/graphql/operations';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/components/ui/Toast';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { WorkspaceLoader } from '@/components/ui/WorkspaceLoader';
+import { getRoomCache, setRoomCache, removeRoomCache } from '@/lib/roomSessionCache';
 import {
-    useUpdateSubjectMutation,
-    useDeleteSubjectMutation,
-    useRegenerateCodeMutation,
-    useApproveRequestMutation,
-    useRejectRequestMutation,
-    useRemoveMemberMutation,
+  useUpdateSubjectMutation,
+  useDeleteSubjectMutation,
+  useRegenerateCodeMutation,
+  useApproveRequestMutation,
+  useRejectRequestMutation,
+  useRemoveMemberMutation,
 } from '@/hooks/queries';
 import type { Subject, SubjectMember } from '@/types/database';
 
-// Extended Subject type with role information from API
 type SubjectWithRole = Subject & {
-    members?: SubjectMember[];
-    pendingRequests?: SubjectMember[]; // Pending join requests (for owners)
-    myRole?: string;
-    myStatus?: string;
-    inviteCode?: string; // GraphQL returns camelCase
-    owner?: {
-        id: string;
-        _id?: string;
-        username?: string;
-        avatarUrl?: string;
-    };
+  members?: SubjectMember[];
+  pendingRequests?: SubjectMember[];
+  myRole?: string;
+  myStatus?: string;
+  inviteCode?: string;
+  owner?: {
+    id: string;
+    _id?: string;
+    username?: string;
+    avatarUrl?: string;
+  };
 };
 
-// Settings categories
 type SettingsCategory = 'general' | 'members' | 'notifications' | 'privacy' | 'danger';
 
 interface CategoryItem {
-    id: SettingsCategory;
-    label: string;
-    icon: React.ReactNode;
-    description: string;
-    color: string;
+  id: SettingsCategory;
+  label: string;
+  subtitle: string;
+  icon: React.ReactNode;
 }
 
 const categories: CategoryItem[] = [
-    {
-        id: 'general',
-        label: 'General',
-        description: 'Basic room settings',
-        color: 'text-accent',
-        icon: (
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-        ),
-    },
-    {
-        id: 'members',
-        label: 'Members',
-        description: 'Manage members',
-        color: 'text-yellow-400',
-        icon: (
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-            </svg>
-        ),
-    },
-    {
-        id: 'notifications',
-        label: 'Notifications',
-        description: 'Alert preferences',
-        color: 'text-purple-400',
-        icon: (
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-            </svg>
-        ),
-    },
-    {
-        id: 'privacy',
-        label: 'Privacy & Access',
-        description: 'Control access',
-        color: 'text-emerald-400',
-        icon: (
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-            </svg>
-        ),
-    },
-    {
-        id: 'danger',
-        label: 'Danger Zone',
-        description: 'Irreversible actions',
-        color: 'text-red-400',
-        icon: (
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-        ),
-    },
+  {
+    id: 'general',
+    label: 'General',
+    subtitle: 'Name, description & invites',
+    icon: (
+      <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+        />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+      </svg>
+    ),
+  },
+  {
+    id: 'members',
+    label: 'Members',
+    subtitle: 'Join requests & roles',
+    icon: (
+      <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"
+        />
+      </svg>
+    ),
+  },
+  {
+    id: 'notifications',
+    label: 'Notifications',
+    subtitle: 'Email & push alerts',
+    icon: (
+      <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+        />
+      </svg>
+    ),
+  },
+  {
+    id: 'privacy',
+    label: 'Privacy & Access',
+    subtitle: 'Approval & visibility',
+    icon: (
+      <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
+        />
+      </svg>
+    ),
+  },
+  {
+    id: 'danger',
+    label: 'Danger Zone',
+    subtitle: 'Delete room permanently',
+    icon: (
+      <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+        />
+      </svg>
+    ),
+  },
 ];
 
-// Custom Toggle Switch Component
-function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
-    return (
-        <button
-            type="button"
-            onClick={() => onChange(!checked)}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${checked ? 'bg-accent' : 'bg-white/20'
-                }`}
-        >
-            <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${checked ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-            />
-        </button>
-    );
+interface MemberItemLike {
+  id: string;
+  role?: string;
+  user_id?: string;
+  username?: string;
+  avatar_url?: string;
+  joinedAt?: string;
+  joined_at?: string;
+  user?: {
+    id?: string;
+    username?: string;
+    avatarUrl?: string;
+  };
+}
+
+function ToggleSwitch({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+        checked ? 'bg-accent' : 'bg-white/15'
+      }`}
+    >
+      <span
+        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
+          checked ? 'translate-x-5' : 'translate-x-0'
+        }`}
+      />
+    </button>
+  );
 }
 
 export default function RoomSettingsPage() {
-    const router = useRouter();
-    const params = useParams();
-    const subjectId = params.id as string;
-    const client = useApolloClient();
-    const { user } = useAuth();
-    const { success, error: toastError } = useToast();
+  const router = useRouter();
+  const params = useParams();
+  const subjectId = params.id as string;
+  const client = useApolloClient();
+  const { user } = useAuth();
+  const { success, error: toastError } = useToast();
 
-    const [activeCategory, setActiveCategory] = useState<SettingsCategory>('general');
-    const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<SettingsCategory>('general');
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null);
 
-    // Form states
-    const [formData, setFormData] = useState({
-        name: '',
-        description: '',
-    });
-    const [notificationSettings, setNotificationSettings] = useState({
-        emailOnJoinRequest: true,
-        emailOnNewMessage: false,
-        pushNotifications: true,
-        muteAll: false,
-    });
-    const [privacySettings, setPrivacySettings] = useState({
-        requireApproval: true,
-        allowInviteLinks: true,
-        hideFromSearch: false,
-    });
-    const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-    const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [notificationSettings, setNotificationSettings] = useState({
+    emailOnJoinRequest: true,
+    emailOnNewMessage: false,
+    pushNotifications: true,
+    muteAll: false,
+  });
+  const [privacySettings, setPrivacySettings] = useState({
+    requireApproval: true,
+    allowInviteLinks: true,
+    hideFromSearch: false,
+  });
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
-    // Refs for animations
-    const containerRef = useRef<HTMLDivElement>(null);
-    const contentRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
 
-    // Mutations
-    const updateSubjectMutation = useUpdateSubjectMutation();
-    const deleteSubjectMutation = useDeleteSubjectMutation();
-    const regenerateCodeMutation = useRegenerateCodeMutation();
-    const approveRequestMutation = useApproveRequestMutation();
-    const rejectRequestMutation = useRejectRequestMutation();
-    const removeMemberMutation = useRemoveMemberMutation();
+  const updateSubjectMutation = useUpdateSubjectMutation();
+  const deleteSubjectMutation = useDeleteSubjectMutation();
+  const regenerateCodeMutation = useRegenerateCodeMutation();
+  const approveRequestMutation = useApproveRequestMutation();
+  const rejectRequestMutation = useRejectRequestMutation();
+  const removeMemberMutation = useRemoveMemberMutation();
 
-    // GraphQL Mutations
-    const [promoteToOwnerMutation, { loading: promoting }] = useApolloMutation(PROMOTE_TO_OWNER);
-    const [demoteOwnerMutation, { loading: demoting }] = useApolloMutation(DEMOTE_OWNER);
+  const [promoteToOwnerMutation, { loading: promoting }] = useApolloMutation(PROMOTE_TO_OWNER);
+  const [demoteOwnerMutation, { loading: demoting }] = useApolloMutation(DEMOTE_OWNER);
 
-    // Fetch subject data
-    const { data: subjectData, isLoading, refetch } = useQuery({
-        queryKey: ['subject', subjectId],
-        queryFn: async () => {
-            const result = await client.query({
-                query: GET_SUBJECT,
-                variables: { id: subjectId },
-                fetchPolicy: 'network-only',
-            });
-            const data = result.data as { subject: SubjectWithRole };
-            return data.subject;
-        },
-        enabled: !!subjectId,
-    });
+  const {
+    data: subjectData,
+    isLoading,
+    refetch,
+  } = useQuery({
+    queryKey: ['subject', subjectId],
+    queryFn: async () => {
+      const cached = getRoomCache<SubjectWithRole>(subjectId, 'subject');
+      if (cached) {
+        return cached;
+      }
+      const result = await client.query({
+        query: GET_SUBJECT,
+        variables: { id: subjectId },
+        fetchPolicy: 'network-only',
+      });
+      const data = result.data as { subject: SubjectWithRole };
+      if (data?.subject) {
+        setRoomCache(subjectId, 'subject', data.subject);
+      }
+      return data.subject;
+    },
+    enabled: !!subjectId,
+  });
 
-    const subject = subjectData;
-    const isOwner = subject?.myRole?.toUpperCase() === 'OWNER';
+  const forceRefreshSubject = async () => {
+    removeRoomCache(subjectId, 'subject');
+    await refetch();
+  };
 
-    // Initialize form data when subject loads
-    useEffect(() => {
-        if (subject) {
-            setFormData({
-                name: subject.name || '',
-                description: subject.description || '',
-            });
-        }
-    }, [subject]);
+  const subject = subjectData;
+  const isOwner = subject?.myRole?.toUpperCase() === 'OWNER';
+  const roomName = nameDraft ?? subject?.name ?? '';
+  const roomDescription = descriptionDraft ?? subject?.description ?? '';
+  const inviteCode = subject?.inviteCode || subject?.invite_code || '';
 
-    // Entrance animation
-    useEffect(() => {
-        if (containerRef.current) {
-            gsap.fromTo(
-                containerRef.current,
-                { opacity: 0, y: 20 },
-                { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }
-            );
-        }
-    }, []);
-
-    // Content change animation
-    useEffect(() => {
-        if (contentRef.current) {
-            gsap.fromTo(
-                contentRef.current,
-                { opacity: 0, x: 10 },
-                { opacity: 1, x: 0, duration: 0.3, ease: 'power2.out' }
-            );
-        }
-    }, [activeCategory]);
-
-    // Redirect if not owner
-    useEffect(() => {
-        if (subject && !isOwner) {
-            router.push(`/subject/${subjectId}`);
-        }
-    }, [subject, isOwner, router, subjectId]);
-
-    const handleSaveGeneral = async () => {
-        try {
-            await updateSubjectMutation.mutateAsync({ id: subjectId, data: formData });
-            success('Settings saved', 'Room settings have been updated');
-        } catch (err) {
-            toastError('Error', 'Failed to save settings');
-        }
-    };
-
-    const handleRegenerateCode = async () => {
-        try {
-            await regenerateCodeMutation.mutateAsync(subjectId);
-            await refetch(); // Refresh subject data to get new code
-            success('Link regenerated', 'New invite link has been generated');
-        } catch (err) {
-            toastError('Error', 'Failed to regenerate link');
-        }
-    };
-
-    const handleDelete = async () => {
-        if (deleteConfirmText !== subject?.name) {
-            toastError('Error', 'Please type the room name to confirm');
-            return;
-        }
-        try {
-            await deleteSubjectMutation.mutateAsync(subjectId);
-            success('Room deleted', 'The room has been permanently deleted');
-            router.push('/dashboard');
-        } catch (err) {
-            toastError('Error', 'Failed to delete room');
-        }
-    };
-
-    const handleCopyInviteCode = () => {
-        if (subject?.inviteCode) {
-            navigator.clipboard.writeText(subject.inviteCode);
-            success('Copied', 'Invite code copied to clipboard');
-        }
-    };
-
-    const handleCopyInviteLink = () => {
-        if (subject?.inviteCode) {
-            const link = `${window.location.origin}/join/${subject.inviteCode}`;
-            navigator.clipboard.writeText(link);
-            success('Copied', 'Invite link copied to clipboard');
-        }
-    };
-
-    const handleApproveRequest = async (userId: string) => {
-        try {
-            await approveRequestMutation.mutateAsync({ subjectId, userId });
-            await refetch();
-            success('Request approved', 'The member has been added to the room');
-        } catch (err) {
-            toastError('Error', 'Failed to approve request');
-        }
-    };
-
-    const handleRejectRequest = async (userId: string) => {
-        try {
-            await rejectRequestMutation.mutateAsync({ subjectId, userId });
-            await refetch();
-            success('Request rejected', 'The join request has been rejected');
-        } catch (err) {
-            toastError('Error', 'Failed to reject request');
-        }
-    };
-
-    const handleRemoveMember = async (userId: string) => {
-        try {
-            await removeMemberMutation.mutateAsync({ subjectId, userId });
-            await refetch();
-            success('Member removed', 'The member has been removed from the room');
-        } catch (err) {
-            toastError('Error', 'Failed to remove member');
-        }
-    };
-
-    const handlePromoteToOwner = async (userId: string) => {
-        try {
-            await promoteToOwnerMutation({
-                variables: { subjectId, userId },
-            });
-            await refetch();
-            success('Member Promoted', 'The member has been promoted to owner');
-        } catch (err: any) {
-            toastError('Error', err?.message || 'Failed to promote member');
-        }
-    };
-
-    const handleDemoteOwner = async (userId: string) => {
-        try {
-            await demoteOwnerMutation({
-                variables: { subjectId, userId },
-            });
-            await refetch();
-            success('Owner Demoted', 'The owner has been demoted to a regular member');
-        } catch (err: any) {
-            toastError('Error', err?.message || 'Failed to demote owner');
-        }
-    };
-
-    if (isLoading) {
-        return (
-            <div className="flex min-h-screen items-center justify-center bg-bg-500">
-                <div className="border-accent h-8 w-8 animate-spin rounded-full border-2 border-t-transparent" />
-            </div>
-        );
+  useEffect(() => {
+    if (containerRef.current) {
+      gsap.fromTo(
+        containerRef.current,
+        { opacity: 0 },
+        { opacity: 1, duration: 0.3, ease: 'power2.out' }
+      );
     }
+  }, []);
 
-    if (!subject) {
-        return (
-            <div className="flex min-h-screen items-center justify-center bg-bg-500">
-                <p className="text-gray-400">Room not found</p>
-            </div>
-        );
+  useEffect(() => {
+    if (contentRef.current) {
+      gsap.fromTo(
+        contentRef.current,
+        { opacity: 0, y: 8 },
+        { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out' }
+      );
     }
+  }, [activeCategory]);
 
-    const renderSettingsContent = () => {
-        switch (activeCategory) {
-            case 'general':
-                return (
-                    <div className="space-y-8">
-                        {/* Room Name */}
-                        <div className="group">
-                            <label className="text-white mb-2 block text-sm font-semibold uppercase tracking-wider">Room Name</label>
-                            <input
-                                type="text"
-                                value={formData.name}
-                                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                className="focus:border-accent/30 w-full rounded-xl border border-white/10 bg-black/50 px-4 py-3.5 text-white focus:outline-none"
-                                placeholder="Enter room name"
-                            />
-                        </div>
+  useEffect(() => {
+    if (subject && !isOwner) {
+      router.push(`/subject/${subjectId}`);
+    }
+  }, [subject, isOwner, router, subjectId]);
 
-                        {/* Description */}
-                        <div>
-                            <label className="text-white mb-2 block text-sm font-semibold uppercase tracking-wider">Description</label>
-                            <textarea
-                                value={formData.description}
-                                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                                rows={4}
-                                className="focus:border-accent/30 w-full resize-none rounded-xl border border-white/10 bg-black/50 px-4 py-3.5 text-white focus:outline-none"
-                                placeholder="Describe what this room is about..."
-                            />
-                        </div>
+  const handleSaveGeneral = async () => {
+    if (!roomName.trim()) {
+      toastError('Error', 'Room name cannot be empty');
+      return;
+    }
+    try {
+      await updateSubjectMutation.mutateAsync({
+        id: subjectId,
+        data: { name: roomName.trim(), description: roomDescription.trim() },
+      });
+      setNameDraft(null);
+      setDescriptionDraft(null);
+      await forceRefreshSubject();
+      success('Settings saved', 'Room settings have been updated');
+    } catch {
+      toastError('Error', 'Failed to save settings');
+    }
+  };
 
-                        {/* Invite Link Section - Google Meet Style */}
-                        <div className="relative overflow-hidden rounded-2xl border border-emerald-500/20 bg-emerald-600/5 p-6">
-                            <div className="relative">
-                                {/* Header */}
-                                <div className="mb-5 flex items-center justify-between">
-                                    <div className="flex items-center gap-3">
-                                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20">
-                                            <svg className="h-5 w-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                                <path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                                            </svg>
-                                        </div>
-                                        <div>
-                                            <h3 className="font-semibold text-white">Invite Settings</h3>
-                                            <p className="text-xs text-gray-400">Share code or link to invite others</p>
-                                        </div>
-                                    </div>
-                                    <button
-                                        onClick={handleRegenerateCode}
-                                        disabled={regenerateCodeMutation.isPending}
-                                        className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-emerald-400 transition-all hover:bg-emerald-500/10 disabled:opacity-50"
-                                    >
-                                        <svg className={`h-3.5 w-3.5 ${regenerateCodeMutation.isPending ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                        </svg>
-                                        {regenerateCodeMutation.isPending ? 'Regenerating...' : 'Regenerate'}
-                                    </button>
-                                </div>
+  const handleRegenerateCode = async () => {
+    try {
+      await regenerateCodeMutation.mutateAsync(subjectId);
+      await forceRefreshSubject();
+      success('Link regenerated', 'New invite link has been generated');
+    } catch {
+      toastError('Error', 'Failed to regenerate link');
+    }
+  };
 
-                                {/* Invite Code Display */}
-                                <div
-                                    onClick={handleCopyInviteCode}
-                                    className="group mb-4 flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4 transition-all hover:border-yellow-500/40 hover:bg-yellow-500/10"
-                                >
-                                    {/* Code Icon */}
-                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-yellow-500/20">
-                                        <svg className="h-5 w-5 text-yellow-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-                                        </svg>
-                                    </div>
+  const handleDelete = async () => {
+    if (deleteConfirmText !== subject?.name) {
+      toastError('Error', 'Please type the room name to confirm');
+      return;
+    }
+    try {
+      await deleteSubjectMutation.mutateAsync(subjectId);
+      success('Room deleted', 'The room has been permanently deleted');
+      router.push('/dashboard');
+    } catch {
+      toastError('Error', 'Failed to delete room');
+    }
+  };
 
-                                    {/* Code Text */}
-                                    <div className="min-w-0 flex-1">
-                                        <p className="font-mono text-xl font-bold tracking-wider text-white">
-                                            {subject.inviteCode}
-                                        </p>
-                                        <p className="mt-0.5 text-xs text-gray-500">
-                                            10-character invite code
-                                        </p>
-                                    </div>
+  const handleCopyInviteCode = () => {
+    if (!inviteCode) return;
+    navigator.clipboard.writeText(inviteCode);
+    success('Copied', 'Invite code copied to clipboard');
+  };
 
-                                    {/* Copy Indicator */}
-                                    <div className="flex items-center gap-2 rounded-lg bg-yellow-500/20 px-3 py-2 text-sm font-medium text-yellow-400 transition-all group-hover:bg-yellow-500 group-hover:text-white">
-                                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                                        </svg>
-                                        Copy Code
-                                    </div>
-                                </div>
+  const handleCopyInviteLink = () => {
+    if (!inviteCode) return;
+    const link = `${window.location.origin}/join/${inviteCode}`;
+    navigator.clipboard.writeText(link);
+    success('Copied', 'Invite link copied to clipboard');
+  };
 
-                                {/* Invite Link Display */}
-                                <div
-                                    onClick={handleCopyInviteLink}
-                                    className="group mb-5 flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border border-white/10 bg-black/30 p-4 transition-all hover:border-emerald-500/30 hover:bg-black/50"
-                                >
-                                    {/* Link Icon */}
-                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10">
-                                        <svg className="h-5 w-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                                        </svg>
-                                    </div>
+  const handleApproveRequest = async (userId: string) => {
+    try {
+      await approveRequestMutation.mutateAsync({ subjectId, userId });
+      await forceRefreshSubject();
+      success('Request approved', 'The member has been added to the room');
+    } catch {
+      toastError('Error', 'Failed to approve request');
+    }
+  };
 
-                                    {/* Link Text */}
-                                    <div className="min-w-0 flex-1">
-                                        <p className="truncate font-mono text-sm text-white">
-                                            {typeof window !== 'undefined' ? `${window.location.origin}/join/${subject.inviteCode}` : `/join/${subject.inviteCode}`}
-                                        </p>
-                                        <p className="mt-0.5 text-xs text-gray-500">
-                                            Direct join link
-                                        </p>
-                                    </div>
+  const handleRejectRequest = async (userId: string) => {
+    try {
+      await rejectRequestMutation.mutateAsync({ subjectId, userId });
+      await forceRefreshSubject();
+      success('Request rejected', 'The join request has been rejected');
+    } catch {
+      toastError('Error', 'Failed to reject request');
+    }
+  };
 
-                                    {/* Copy Indicator */}
-                                    <div className="flex items-center gap-2 rounded-lg bg-emerald-500/20 px-3 py-2 text-sm font-medium text-emerald-400 transition-all group-hover:bg-emerald-500 group-hover:text-white">
-                                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                            <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                                        </svg>
-                                        Copy Link
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+  const handleRemoveMember = async (userId: string) => {
+    try {
+      await removeMemberMutation.mutateAsync({ subjectId, userId });
+      await forceRefreshSubject();
+      success('Member removed', 'The member has been removed from the room');
+    } catch {
+      toastError('Error', 'Failed to remove member');
+    }
+  };
 
-                        {/* Save Button */}
-                        <div className="flex justify-end border-t border-white/10 pt-6">
-                            <button
-                                onClick={handleSaveGeneral}
-                                disabled={updateSubjectMutation.isPending}
-                                className="bg-accent hover:bg-accent-dark/80 rounded-xl px-8 py-3.5 font-semibold text-white shadow-lg transition-all disabled:opacity-50"
-                            >
-                                {updateSubjectMutation.isPending ? 'Saving...' : 'Save Changes'}
-                            </button>
-                        </div>
-                    </div>
-                );
+  const handlePromoteToOwner = async (userId: string) => {
+    try {
+      await promoteToOwnerMutation({ variables: { subjectId, userId } });
+      await forceRefreshSubject();
+      success('Member Promoted', 'The member has been promoted to owner');
+    } catch (err: unknown) {
+      toastError('Error', err instanceof Error ? err.message : 'Failed to promote member');
+    }
+  };
 
-            case 'members':
-                const approvedMembers = subject.members || [];
-                const pendingMembers = subject.pendingRequests || [];
+  const handleDemoteOwner = async (userId: string) => {
+    try {
+      await demoteOwnerMutation({ variables: { subjectId, userId } });
+      await forceRefreshSubject();
+      success('Owner Demoted', 'The owner has been demoted to a regular member');
+    } catch (err: unknown) {
+      toastError('Error', err instanceof Error ? err.message : 'Failed to demote owner');
+    }
+  };
 
-                return (
-                    <div className="space-y-8">
-                        {/* Pending Requests */}
-                        {pendingMembers.length > 0 && (
-                            <div>
-                                <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-yellow-400">
-                                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-yellow-500/20 text-sm">
-                                        {pendingMembers.length}
-                                    </span>
-                                    Pending Requests
-                                </h3>
-                                <div className="space-y-3">
-                                    {pendingMembers.map((member: any) => (
-                                        <div key={member.id} className="flex items-center justify-between rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4">
-                                            <div className="flex items-center gap-3">
-                                                <UserAvatar
-                                                    username={member.user?.username || member.username || 'Unknown'}
-                                                    avatarUrl={member.user?.avatarUrl || member.avatar_url}
-                                                    size="sm"
-                                                />
-                                                <div>
-                                                    <p className="font-medium text-white">
-                                                        {member.user?.username || member.username || 'Unknown'}
-                                                    </p>
-                                                    <p className="text-sm text-gray-500">Requested to join</p>
-                                                </div>
-                                            </div>
-                                            <div className="flex gap-2">
-                                                <button
-                                                    onClick={() => handleApproveRequest(member.user?.id || member.user_id)}
-                                                    disabled={approveRequestMutation.isPending}
-                                                    className="rounded-lg bg-green-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-green-600 disabled:opacity-50"
-                                                >
-                                                    {approveRequestMutation.isPending ? 'Approving...' : 'Approve'}
-                                                </button>
-                                                <button
-                                                    onClick={() => handleRejectRequest(member.user?.id || member.user_id)}
-                                                    disabled={rejectRequestMutation.isPending}
-                                                    className="rounded-lg bg-red-500/20 px-4 py-2 text-sm font-medium text-red-400 transition-colors hover:bg-red-500 hover:text-white disabled:opacity-50"
-                                                >
-                                                    {rejectRequestMutation.isPending ? 'Rejecting...' : 'Reject'}
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
+  const handleSavePreferences = (section: 'notifications' | 'privacy') => {
+    try {
+      if (typeof window !== 'undefined') {
+        const key = `bytemeet_room_${section}_${subjectId}`;
+        const value = section === 'notifications' ? notificationSettings : privacySettings;
+        localStorage.setItem(key, JSON.stringify(value));
+      }
+      success(
+        section === 'notifications' ? 'Preferences saved' : 'Settings saved',
+        section === 'notifications'
+          ? 'Notification preferences have been updated'
+          : 'Privacy & access rules have been updated'
+      );
+    } catch {
+      toastError('Error', 'Could not save preferences');
+    }
+  };
 
-                        {/* Current Members */}
-                        <div>
-                            <h3 className="mb-4 text-lg font-semibold text-yellow-400">
-                                Members ({approvedMembers.length})
-                            </h3>
-                            <div className="space-y-3">
-                                {approvedMembers.map((member: any) => (
-                                    <div key={member.id} className="flex items-center justify-between rounded-xl border border-white/10 bg-bg-300 p-4 transition-colors hover:border-white/20">
-                                        <div className="flex items-center gap-3">
-                                            <UserAvatar
-                                                username={member.user?.username || member.username || 'Unknown'}
-                                                avatarUrl={member.user?.avatarUrl || member.avatar_url}
-                                                size="sm"
-                                            />
-                                            <div>
-                                                <div className="flex items-center gap-2">
-                                                    <p className="font-medium text-white">
-                                                        {member.user?.username || member.username || 'Unknown'}
-                                                    </p>
-                                                    {member.role?.toLowerCase() === 'owner' && (
-                                                        <span className="bg-accent/20 text-accent rounded px-2 py-0.5 text-xs font-semibold">
-                                                            Owner
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <p className="text-sm text-gray-500">
-                                                    Joined {new Date(member.joinedAt || member.joined_at).toLocaleDateString()}
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            {/* Demote button for owners who are not the original creator AND not the current user */}
-                                            {member.role?.toLowerCase() === 'owner' &&
-                                                (member.user?.id || member.user_id) !== subject.owner?.id &&
-                                                (member.user?.id || member.user_id) !== user?.id && (
-                                                    <button
-                                                        onClick={() => handleDemoteOwner(member.user?.id || member.user_id)}
-                                                        disabled={demoting}
-                                                        className="rounded-lg px-3 py-1.5 text-sm font-medium text-orange-400 transition-colors hover:bg-orange-500/20 disabled:opacity-50"
-                                                        title="Demote to member"
-                                                    >
-                                                        {demoting ? 'Removing...' : 'Remove owner'}
-                                                    </button>
-                                                )}
-                                            {/* Make Owner button for non-owners */}
-                                            {member.role?.toLowerCase() !== 'owner' && (
-                                                <button
-                                                    onClick={() => handlePromoteToOwner(member.user?.id || member.user_id)}
-                                                    disabled={promoting}
-                                                    className="rounded-lg px-3 py-1.5 text-sm font-medium text-green-400 transition-colors hover:bg-green-500/20 disabled:opacity-50"
-                                                    title="Make owner"
-                                                >
-                                                    {promoting ? 'Promoting...' : 'Make Owner'}
-                                                </button>
-                                            )}
-                                            {/* Remove button for non-owners */}
-                                            {member.role?.toLowerCase() !== 'owner' && (
-                                                <button
-                                                    onClick={() => handleRemoveMember(member.user?.id || member.user_id)}
-                                                    disabled={removeMemberMutation.isPending}
-                                                    className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-red-500/20 hover:text-red-400 disabled:opacity-50"
-                                                    title="Remove member"
-                                                >
-                                                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                    </svg>
-                                                </button>
-                                            )}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                );
-
-            case 'notifications':
-                return (
-                    <div className="space-y-6">
-                        <div className="rounded-2xl border border-purple-500/20 bg-purple-500/5 p-6">
-                            <h3 className="mb-6 flex items-center gap-2 text-lg font-semibold text-purple-400">
-                                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                                </svg>
-                                Email Notifications
-                            </h3>
-                            <div className="space-y-5">
-                                <div className="flex cursor-pointer items-center justify-between">
-                                    <div>
-                                        <p className="font-medium text-white">Join Requests</p>
-                                        <p className="text-sm text-gray-500">Get notified when someone requests to join</p>
-                                    </div>
-                                    <ToggleSwitch
-                                        checked={notificationSettings.emailOnJoinRequest}
-                                        onChange={(checked) => setNotificationSettings({ ...notificationSettings, emailOnJoinRequest: checked })}
-                                    />
-                                </div>
-                                <div className="flex cursor-pointer items-center justify-between">
-                                    <div>
-                                        <p className="font-medium text-white">New Messages</p>
-                                        <p className="text-sm text-gray-500">Get email digests for new messages</p>
-                                    </div>
-                                    <ToggleSwitch
-                                        checked={notificationSettings.emailOnNewMessage}
-                                        onChange={(checked) => setNotificationSettings({ ...notificationSettings, emailOnNewMessage: checked })}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="rounded-2xl border border-white/10 bg-bg-300 p-6">
-                            <h3 className="mb-6 flex items-center gap-2 text-lg font-semibold text-purple-400">
-                                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                                </svg>
-                                Push Notifications
-                            </h3>
-                            <div className="space-y-5">
-                                <div className="flex cursor-pointer items-center justify-between">
-                                    <div>
-                                        <p className="font-medium text-white">Enable Push Notifications</p>
-                                        <p className="text-sm text-gray-500">Receive notifications in your browser</p>
-                                    </div>
-                                    <ToggleSwitch
-                                        checked={notificationSettings.pushNotifications}
-                                        onChange={(checked) => setNotificationSettings({ ...notificationSettings, pushNotifications: checked })}
-                                    />
-                                </div>
-                                <div className="flex cursor-pointer items-center justify-between">
-                                    <div>
-                                        <p className="font-medium text-white">Mute All</p>
-                                        <p className="text-sm text-gray-500">Temporarily disable all notifications</p>
-                                    </div>
-                                    <ToggleSwitch
-                                        checked={notificationSettings.muteAll}
-                                        onChange={(checked) => setNotificationSettings({ ...notificationSettings, muteAll: checked })}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="flex justify-end border-t border-white/10 pt-6">
-                            <button className="bg-accent hover:bg-accent-dark rounded-xl px-8 py-3.5 font-semibold text-white shadow-lg shadow-accent/20 transition-all hover:shadow-accent/30">
-                                Save Preferences
-                            </button>
-                        </div>
-                    </div>
-                );
-
-            case 'privacy':
-                return (
-                    <div className="space-y-6">
-                        <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-6">
-                            <h3 className="mb-6 flex items-center gap-2 text-lg font-semibold text-emerald-400">
-                                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                                </svg>
-                                Access Control
-                            </h3>
-                            <div className="space-y-5">
-                                <div className="flex cursor-pointer items-center justify-between">
-                                    <div>
-                                        <p className="font-medium text-white">Require Approval</p>
-                                        <p className="text-sm text-gray-500">New members must be approved before joining</p>
-                                    </div>
-                                    <ToggleSwitch
-                                        checked={privacySettings.requireApproval}
-                                        onChange={(checked) => setPrivacySettings({ ...privacySettings, requireApproval: checked })}
-                                    />
-                                </div>
-                                <div className="flex cursor-pointer items-center justify-between">
-                                    <div>
-                                        <p className="font-medium text-white">Allow Invite Links</p>
-                                        <p className="text-sm text-gray-500">Members can share invite links with others</p>
-                                    </div>
-                                    <ToggleSwitch
-                                        checked={privacySettings.allowInviteLinks}
-                                        onChange={(checked) => setPrivacySettings({ ...privacySettings, allowInviteLinks: checked })}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="rounded-2xl border border-white/10 bg-bg-300 p-6">
-                            <h3 className="mb-6 flex items-center gap-2 text-lg font-semibold text-emerald-400">
-                                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                </svg>
-                                Visibility
-                            </h3>
-                            <div className="space-y-5">
-                                <div className="flex cursor-pointer items-center justify-between">
-                                    <div>
-                                        <p className="font-medium text-white">Hide from Search</p>
-                                        <p className="text-sm text-gray-500">Room won&apos;t appear in search results</p>
-                                    </div>
-                                    <ToggleSwitch
-                                        checked={privacySettings.hideFromSearch}
-                                        onChange={(checked) => setPrivacySettings({ ...privacySettings, hideFromSearch: checked })}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="flex justify-end border-t border-white/10 pt-6">
-                            <button className="bg-accent hover:bg-accent-dark rounded-xl px-8 py-3.5 font-semibold text-white shadow-lg shadow-accent/20 transition-all hover:shadow-accent/30">
-                                Save Settings
-                            </button>
-                        </div>
-                    </div>
-                );
-
-            case 'danger':
-                return (
-                    <div className="space-y-6">
-                        <div className="rounded-2xl border border-red-500/30 bg-linear-to-br from-red-500/10 to-red-900/5 p-6">
-                            <div className="flex items-start gap-4">
-                                <div className="rounded-full bg-red-500/20 p-3">
-                                    <svg className="h-6 w-6 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                                    </svg>
-                                </div>
-                                <div className="flex-1">
-                                    <h3 className="text-xl font-bold text-red-400">Delete Room</h3>
-                                    <p className="mt-2 text-gray-400">
-                                        Once you delete a room, there is no going back. All messages, artifacts, and member data will be permanently removed.
-                                    </p>
-
-                                    {!showDeleteConfirm ? (
-                                        <button
-                                            onClick={() => setShowDeleteConfirm(true)}
-                                            className="mt-4 rounded-xl border border-red-500/50 bg-red-500/80 px-6 py-3 font-semibold text-white transition-all hover:bg-red-500 hover:text-white"
-                                        >
-                                            Delete this room
-                                        </button>
-                                    ) : (
-                                        <div className="mt-4 space-y-4 rounded-xl border border-red-500/30 bg-black/20 p-4">
-                                            <p className="text-sm text-gray-300">
-                                                To confirm, type <span className="font-mono font-bold text-red-400">{subject?.name}</span> below:
-                                            </p>
-                                            <input
-                                                type="text"
-                                                value={deleteConfirmText}
-                                                onChange={(e) => setDeleteConfirmText(e.target.value)}
-                                                className="w-full rounded-xl border-2 border-red-500/30 bg-red-500/5 px-4 py-3 text-white placeholder-gray-500 focus:border-red-500 focus:outline-none"
-                                                placeholder="Type room name to confirm"
-                                            />
-                                            <div className="flex gap-3">
-                                                <button
-                                                    onClick={handleDelete}
-                                                    disabled={deleteConfirmText !== subject?.name || deleteSubjectMutation.isPending}
-                                                    className="rounded-xl bg-red-500 px-6 py-3 font-semibold text-white transition-colors hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50"
-                                                >
-                                                    {deleteSubjectMutation.isPending ? 'Deleting...' : 'I understand, delete this room'}
-                                                </button>
-                                                <button
-                                                    onClick={() => {
-                                                        setShowDeleteConfirm(false);
-                                                        setDeleteConfirmText('');
-                                                    }}
-                                                    className="hover:bg-accent rounded-xl border border-white/20 bg-white/5 px-6 py-3 font-medium text-gray-300 transition-colors hover:text-white"
-                                                >
-                                                    Cancel
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                );
-
-            default:
-                return null;
-        }
-    };
-
-    const currentCategory = categories.find((c) => c.id === activeCategory);
-
+  if (isLoading) {
     return (
-        <>
-            <div
-                ref={containerRef}
-                className="h-screen overflow-hidden bg-bg-500 text-white"
-            >
-                <div
-                    className="h-full overflow-y-auto scrollbar-hide"
-                    style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-                >
-                    {/* Header */}
-                    <header className="sticky top-0 z-20 border-b border-white/5 bg-bg-400/80 backdrop-blur-xl">
-                        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-                            <div className="flex items-center gap-4">
-                                <button
-                                    onClick={() => router.push(`/subject/${subjectId}`)}
-                                    className="hover:bg-accent/20 hover:text-accent rounded-lg p-2 text-gray-400 transition-colors"
-                                >
-                                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                                    </svg>
-                                </button>
-                                <div>
-                                    <p className="text-emerald-400 text-sm font-medium">Room Settings</p>
-                                    <h1 className="font-semibold text-white">{subject?.name}</h1>
-                                </div>
-                            </div>
-
-                            {/* Mobile menu button */}
-                            <button
-                                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                                className="hover:bg-accent rounded-lg p-2 text-gray-400 transition-colors hover:text-white lg:hidden"
-                            >
-                                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-                                </svg>
-                            </button>
-                        </div>
-                    </header>
-
-                    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-                        <div className="flex flex-col gap-8 lg:flex-row">
-                            {/* Sidebar Navigation */}
-                            <aside className={`lg:w-72 lg:shrink-0 ${isMobileMenuOpen ? 'block' : 'hidden lg:block'}`}>
-                                <nav className="sticky top-24 space-y-2 rounded-2xl border border-white/5 bg-white/5 p-3">
-                                    {categories.map((category) => (
-                                        <button
-                                            key={category.id}
-                                            onClick={() => {
-                                                setActiveCategory(category.id);
-                                                setIsMobileMenuOpen(false);
-                                            }}
-                                            className={`flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-left transition-all ${activeCategory === category.id
-                                                ? 'bg-bg-200 text-accent'
-                                                : 'text-gray-400 hover:bg-white/10 hover:text-white'
-                                                }`}
-                                        >
-                                            <span className={activeCategory === category.id ? 'text-accent' : ''}>{category.icon}</span>
-                                            <div>
-                                                <p className={`font-medium ${activeCategory === category.id ? 'text-accent' : ''}`}>{category.label}</p>
-                                                <p className="text-xs text-gray-500">{category.description}</p>
-                                            </div>
-                                        </button>
-                                    ))}
-                                </nav>
-                            </aside>
-
-                            {/* Main Content */}
-                            <main ref={contentRef} className="min-w-0 flex-1">
-                                <div className="rounded-2xl border border-white/15 bg-white/7 p-6 lg:p-8">
-                                    <h2 className={`mb-8 flex items-center gap-3 text-2xl font-bold ${currentCategory?.color}`}>
-                                        {currentCategory?.icon}
-                                        {currentCategory?.label}
-                                    </h2>
-                                    {renderSettingsContent()}
-                                </div>
-                            </main>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </>
+      <WorkspaceLoader
+        title="Loading room settings"
+        subtitle="Fetching room configuration..."
+      />
     );
+  }
+
+  if (!subject) {
+    return (
+      <div className="bg-room-surface flex min-h-screen flex-col items-center justify-center gap-3 text-center">
+        <p className="text-sm text-zinc-400">Room not found</p>
+        <button
+          onClick={() => router.push('/dashboard')}
+          className="bg-accent hover:bg-accent-dark rounded-xl px-4 py-2 text-xs font-semibold text-white"
+        >
+          Dashboard
+        </button>
+      </div>
+    );
+  }
+
+  const approvedMembers = (subject.members || []) as MemberItemLike[];
+  const pendingMembers = (subject.pendingRequests || []) as MemberItemLike[];
+  const activeMeta = categories.find((c) => c.id === activeCategory) || categories[0];
+
+  return (
+    <div
+      ref={containerRef}
+      className="flex h-screen overflow-hidden bg-black text-zinc-100"
+    >
+      {/* Left Navigation Sidebar (Desktop) */}
+      <aside className="hidden w-[252px] shrink-0 flex-col border-r border-white/[0.08] bg-black lg:flex">
+        {/* Top Room Context */}
+        <div className="flex h-16 items-center gap-3 border-b border-white/[0.08] px-5">
+          <div className="border-accent/30 bg-accent/15 text-accent flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-xs font-bold">
+            {subject.name.charAt(0).toUpperCase()}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold text-white">{subject.name}</p>
+            <p className="text-[11px] font-normal text-zinc-500">Room Settings</p>
+          </div>
+        </div>
+
+        {/* Settings Categories */}
+        <nav className="flex-1 space-y-1.5 overflow-y-auto px-3 py-5">
+          <p className="px-3 pb-1.5 text-[10px] font-semibold tracking-[0.14em] text-zinc-500 uppercase">
+            Configuration
+          </p>
+          {categories.map((category) => {
+            const isActive = activeCategory === category.id;
+            const isDanger = category.id === 'danger';
+            return (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => setActiveCategory(category.id)}
+                className={`relative flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                  isActive
+                    ? isDanger
+                      ? 'border-red-500/30 bg-red-500/12 text-red-200 shadow-sm'
+                      : 'border-white/[0.11] bg-[#0f1420] text-white shadow-sm'
+                    : 'border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
+                }`}
+              >
+                {isActive && (
+                  <span
+                    className={`absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-r-full ${
+                      isDanger ? 'bg-red-500' : 'bg-accent'
+                    }`}
+                  />
+                )}
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                      isActive
+                        ? isDanger
+                          ? 'bg-red-500/20 text-red-400'
+                          : 'bg-accent/18 text-accent'
+                        : 'bg-white/[0.04] text-zinc-400'
+                    }`}
+                  >
+                    {category.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <p
+                      className={`truncate text-sm font-semibold ${
+                        isDanger && isActive ? 'text-red-300' : ''
+                      }`}
+                    >
+                      {category.label}
+                    </p>
+                    <p
+                      className={`truncate text-[11px] font-normal ${
+                        isActive ? 'text-zinc-400' : 'text-zinc-500'
+                      }`}
+                    >
+                      {category.subtitle}
+                    </p>
+                  </div>
+                </div>
+                {category.id === 'members' && pendingMembers.length > 0 && (
+                  <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                    {pendingMembers.length}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Back Actions */}
+        <div className="space-y-2 border-t border-white/[0.08] p-3">
+          <button
+            type="button"
+            onClick={() => router.push(`/subject/${subjectId}`)}
+            className="bg-accent hover:bg-accent-dark flex w-full items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white transition-colors"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+            </svg>
+            <span>Back to Room</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push('/dashboard')}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.07] bg-[#090c14] px-3.5 py-2 text-xs font-medium text-zinc-400 transition-colors hover:border-white/[0.14] hover:bg-[#0f1420] hover:text-zinc-100"
+          >
+            <span>Dashboard</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="bg-room-surface flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Top Navbar */}
+        <header className="bg-room-sidebar flex h-16 shrink-0 items-center justify-between gap-4 border-b border-white/[0.08] px-4 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => router.push(`/subject/${subjectId}`)}
+              className="bg-room-elevated flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] text-zinc-400 hover:text-white lg:hidden"
+              title="Back to Room"
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="bg-accent h-2 w-2 shrink-0 rounded-full" />
+                <h1 className="truncate text-base font-bold text-white">{activeMeta.label}</h1>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-zinc-400">{activeMeta.subtitle}</p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="hidden rounded-full border border-white/[0.08] bg-[#0d111a] px-3 py-1 text-xs font-medium text-zinc-300 sm:inline-flex">
+              {approvedMembers.length} {approvedMembers.length === 1 ? 'member' : 'members'}
+            </span>
+            <span className="border-accent/25 bg-accent/15 text-accent rounded-full border px-2.5 py-1 text-[11px] font-semibold">
+              Owner
+            </span>
+          </div>
+        </header>
+
+        {/* Mobile Category Switcher */}
+        <div className="border-b border-white/[0.07] bg-[#060608] px-4 py-2.5 lg:hidden">
+          <div className="scrollbar-hide flex items-center gap-1.5 overflow-x-auto">
+            {categories.map((category) => {
+              const isActive = activeCategory === category.id;
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  onClick={() => setActiveCategory(category.id)}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    isActive
+                      ? 'border-white/[0.11] bg-[#0f1420] text-white'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <span>{category.label}</span>
+                  {category.id === 'members' && pendingMembers.length > 0 && (
+                    <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
+                      {pendingMembers.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <main
+          className="scrollbar-hide min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+          style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+        >
+          <div ref={contentRef} className="mx-auto w-full max-w-4xl space-y-6">
+            {activeCategory === 'general' && (
+              <>
+                {/* Room Details Card */}
+                <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0d111a]">
+                  <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#090c14] px-6 py-4">
+                    <div>
+                      <h2 className="text-sm font-bold text-white">Room Details</h2>
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        Update your study room name and topic description.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-5 p-6">
+                    <div>
+                      <div className="mb-2 flex items-center justify-between">
+                        <label htmlFor="room-name" className="text-xs font-semibold text-zinc-200">
+                          Room Name <span className="text-accent">*</span>
+                        </label>
+                        <span className="text-[11px] text-zinc-500 tabular-nums">
+                          {roomName.trim().length}/100
+                        </span>
+                      </div>
+                      <input
+                        id="room-name"
+                        type="text"
+                        value={roomName}
+                        onChange={(e) => setNameDraft(e.target.value)}
+                        className="focus:border-accent/60 focus:ring-accent/15 w-full rounded-xl border border-white/[0.08] bg-[#06080d] px-4 py-2.5 text-sm text-white placeholder-zinc-600 transition-colors outline-none focus:ring-2"
+                        placeholder="Enter room name"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="room-desc" className="mb-2 block text-xs font-semibold text-zinc-200">
+                        Description
+                      </label>
+                      <textarea
+                        id="room-desc"
+                        value={roomDescription}
+                        onChange={(e) => setDescriptionDraft(e.target.value)}
+                        rows={4}
+                        className="focus:border-accent/60 focus:ring-accent/15 w-full resize-none rounded-xl border border-white/[0.08] bg-[#06080d] px-4 py-2.5 text-sm leading-relaxed text-white placeholder-zinc-600 transition-colors outline-none focus:ring-2"
+                        placeholder="Describe what this room is about..."
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end border-t border-white/[0.07] bg-[#090c14] px-6 py-4">
+                    <button
+                      type="button"
+                      onClick={handleSaveGeneral}
+                      disabled={updateSubjectMutation.isPending || !roomName.trim()}
+                      className="bg-accent hover:bg-accent-dark rounded-xl px-5 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-50"
+                    >
+                      {updateSubjectMutation.isPending ? 'Saving...' : 'Save Changes'}
+                    </button>
+                  </div>
+                </section>
+
+                {/* Invite Code & Share Card */}
+                <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0d111a]">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] bg-[#090c14] px-6 py-4">
+                    <div>
+                      <h2 className="text-sm font-bold text-white">Invite Code & Link</h2>
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        Share either code or URL to invite classmates. Regenerating replaces the current code.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRegenerateCode}
+                      disabled={regenerateCodeMutation.isPending}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/[0.09] bg-[#131826] px-3.5 text-xs font-semibold text-zinc-200 transition-colors hover:border-white/[0.18] hover:bg-[#192033] disabled:opacity-50"
+                    >
+                      <svg
+                        className={`h-3.5 w-3.5 ${regenerateCodeMutation.isPending ? 'animate-spin' : ''}`}
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                        />
+                      </svg>
+                      {regenerateCodeMutation.isPending ? 'Regenerating...' : 'Regenerate'}
+                    </button>
+                  </div>
+
+                  <div className="grid gap-4 p-6 md:grid-cols-2">
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#06080d] p-4">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] font-medium text-zinc-500">Invite Code</p>
+                        <p className="text-accent mt-1 truncate font-mono text-base font-bold tracking-[0.2em]">
+                          {inviteCode || '----------'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyInviteCode}
+                        className="inline-flex h-9 min-w-[92px] shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#0f1420] px-3 text-xs font-semibold text-zinc-200 transition-colors hover:border-white/[0.18] hover:bg-[#161c2c] hover:text-white"
+                      >
+                        Copy Code
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#06080d] p-4">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] font-medium text-zinc-500">Invite URL</p>
+                        <p className="mt-1.5 truncate font-mono text-xs text-zinc-300">
+                          {typeof window !== 'undefined'
+                            ? `${window.location.origin}/join/${inviteCode}`
+                            : `/join/${inviteCode}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyInviteLink}
+                        className="inline-flex h-9 min-w-[92px] shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#0f1420] px-3 text-xs font-semibold text-zinc-200 transition-colors hover:border-white/[0.18] hover:bg-[#161c2c] hover:text-white"
+                      >
+                        Copy Link
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </>
+            )}
+
+            {activeCategory === 'members' && (
+              <>
+                {pendingMembers.length > 0 && (
+                  <section className="overflow-hidden rounded-2xl border border-amber-500/25 bg-[#0d111a]">
+                    <div className="flex items-center justify-between border-b border-amber-500/15 bg-[#090c14] px-6 py-4">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-2 w-2 rounded-full bg-amber-400" />
+                        <div>
+                          <h2 className="text-sm font-bold text-white">Pending Requests</h2>
+                          <p className="mt-0.5 text-xs text-zinc-400">
+                            Approve or decline requests to join this room.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
+                        {pendingMembers.length}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-white/[0.06]">
+                      {pendingMembers.map((member) => {
+                        const targetId = member.user?.id || member.user_id || '';
+                        const username = member.user?.username || member.username || 'Unknown';
+                        const avatar = member.user?.avatarUrl || member.avatar_url;
+                        return (
+                          <div
+                            key={member.id}
+                            className="flex flex-wrap items-center justify-between gap-3 px-6 py-4"
+                          >
+                            <div className="flex items-center gap-3">
+                              <UserAvatar username={username} avatarUrl={avatar} size="sm" />
+                              <div>
+                                <p className="text-sm font-medium text-white">{username}</p>
+                                <p className="text-xs text-zinc-400">Requested to join</p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleApproveRequest(targetId)}
+                                disabled={approveRequestMutation.isPending}
+                                className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
+                              >
+                                {approveRequestMutation.isPending ? 'Approving...' : 'Approve'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRejectRequest(targetId)}
+                                disabled={rejectRequestMutation.isPending}
+                                className="rounded-lg border border-red-500/25 bg-red-500/10 px-3.5 py-1.5 text-xs font-semibold text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                              >
+                                {rejectRequestMutation.isPending ? 'Rejecting...' : 'Reject'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0d111a]">
+                  <div className="flex items-center justify-between border-b border-white/[0.07] bg-[#090c14] px-6 py-4">
+                    <div>
+                      <h2 className="text-sm font-bold text-white">Room Members</h2>
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        Manage ownership roles and room access for members.
+                      </p>
+                    </div>
+                    <span className="rounded-md border border-white/[0.08] bg-[#0f1420] px-2.5 py-0.5 text-xs font-semibold text-zinc-200">
+                      {approvedMembers.length}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-white/[0.06]">
+                    {approvedMembers.map((member) => {
+                      const targetId = member.user?.id || member.user_id || '';
+                      const username = member.user?.username || member.username || 'Unknown';
+                      const avatar = member.user?.avatarUrl || member.avatar_url;
+                      const memberIsOwner = member.role?.toLowerCase() === 'owner';
+                      const joinedRaw = member.joinedAt || member.joined_at;
+                      return (
+                        <div
+                          key={member.id}
+                          className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 transition-colors hover:bg-[#131826]"
+                        >
+                          <div className="flex items-center gap-3">
+                            <UserAvatar username={username} avatarUrl={avatar} size="sm" />
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <p className="text-sm font-medium text-white">{username}</p>
+                                {memberIsOwner && (
+                                  <span className="border-accent/25 bg-accent/15 text-accent rounded-full border px-2 py-0.5 text-[10px] font-semibold">
+                                    Owner
+                                  </span>
+                                )}
+                              </div>
+                              {joinedRaw && (
+                                <p className="text-xs text-zinc-500">
+                                  Joined {new Date(joinedRaw).toLocaleDateString()}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {memberIsOwner &&
+                              targetId !== subject.owner?.id &&
+                              targetId !== user?.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDemoteOwner(targetId)}
+                                  disabled={demoting}
+                                  className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
+                                >
+                                  {demoting ? 'Updating...' : 'Remove Owner'}
+                                </button>
+                              )}
+
+                            {!memberIsOwner && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handlePromoteToOwner(targetId)}
+                                  disabled={promoting}
+                                  className="rounded-lg border border-white/[0.08] bg-[#0f1420] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/[0.16] hover:bg-[#161c2c] disabled:opacity-50"
+                                >
+                                  {promoting ? 'Promoting...' : 'Make Owner'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMember(targetId)}
+                                  disabled={removeMemberMutation.isPending}
+                                  className="rounded-lg p-1.5 text-zinc-500 transition-colors hover:bg-red-500/15 hover:text-red-400 disabled:opacity-50"
+                                  title="Remove member"
+                                >
+                                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                    <path
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                                    />
+                                  </svg>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              </>
+            )}
+
+            {activeCategory === 'notifications' && (
+              <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0d111a]">
+                <div className="border-b border-white/[0.07] bg-[#090c14] px-6 py-4">
+                  <h2 className="text-sm font-bold text-white">Notification Preferences</h2>
+                  <p className="mt-0.5 text-xs text-zinc-400">
+                    Configure email digests and live browser alerts for this room.
+                  </p>
+                </div>
+
+                <div className="p-6">
+                  <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#06080d]">
+                    <div className="flex items-center justify-between gap-6 px-5 py-4">
+                      <div>
+                        <p className="text-sm font-medium text-white">Join Requests</p>
+                        <p className="text-xs text-zinc-500">Email when someone requests to join</p>
+                      </div>
+                      <ToggleSwitch
+                        checked={notificationSettings.emailOnJoinRequest}
+                        onChange={(checked) =>
+                          setNotificationSettings({ ...notificationSettings, emailOnJoinRequest: checked })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-6 px-5 py-4">
+                      <div>
+                        <p className="text-sm font-medium text-white">Message Digests</p>
+                        <p className="text-xs text-zinc-500">Email summaries for unread messages</p>
+                      </div>
+                      <ToggleSwitch
+                        checked={notificationSettings.emailOnNewMessage}
+                        onChange={(checked) =>
+                          setNotificationSettings({ ...notificationSettings, emailOnNewMessage: checked })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-6 px-5 py-4">
+                      <div>
+                        <p className="text-sm font-medium text-white">Browser Push Notifications</p>
+                        <p className="text-xs text-zinc-500">Receive live alerts in your browser</p>
+                      </div>
+                      <ToggleSwitch
+                        checked={notificationSettings.pushNotifications}
+                        onChange={(checked) =>
+                          setNotificationSettings({ ...notificationSettings, pushNotifications: checked })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-6 px-5 py-4">
+                      <div>
+                        <p className="text-sm font-medium text-white">Mute All</p>
+                        <p className="text-xs text-zinc-500">Pause notifications for this room</p>
+                      </div>
+                      <ToggleSwitch
+                        checked={notificationSettings.muteAll}
+                        onChange={(checked) =>
+                          setNotificationSettings({ ...notificationSettings, muteAll: checked })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end border-t border-white/[0.07] bg-[#090c14] px-6 py-4">
+                  <button
+                    type="button"
+                    onClick={() => handleSavePreferences('notifications')}
+                    className="bg-accent hover:bg-accent-dark rounded-xl px-5 py-2 text-xs font-semibold text-white transition-colors"
+                  >
+                    Save Preferences
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {activeCategory === 'privacy' && (
+              <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0d111a]">
+                <div className="border-b border-white/[0.07] bg-[#090c14] px-6 py-4">
+                  <h2 className="text-sm font-bold text-white">Privacy & Access</h2>
+                  <p className="mt-0.5 text-xs text-zinc-400">
+                    Manage join approvals, link sharing, and search visibility.
+                  </p>
+                </div>
+
+                <div className="p-6">
+                  <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#06080d]">
+                    <div className="flex items-center justify-between gap-6 px-5 py-4">
+                      <div>
+                        <p className="text-sm font-medium text-white">Require Owner Approval</p>
+                        <p className="text-xs text-zinc-500">
+                          Hold new join requests until approved by an owner
+                        </p>
+                      </div>
+                      <ToggleSwitch
+                        checked={privacySettings.requireApproval}
+                        onChange={(checked) =>
+                          setPrivacySettings({ ...privacySettings, requireApproval: checked })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-6 px-5 py-4">
+                      <div>
+                        <p className="text-sm font-medium text-white">Allow Invite Links</p>
+                        <p className="text-xs text-zinc-500">Let members copy and share the invite link</p>
+                      </div>
+                      <ToggleSwitch
+                        checked={privacySettings.allowInviteLinks}
+                        onChange={(checked) =>
+                          setPrivacySettings({ ...privacySettings, allowInviteLinks: checked })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-6 px-5 py-4">
+                      <div>
+                        <p className="text-sm font-medium text-white">Hide from Search</p>
+                        <p className="text-xs text-zinc-500">Keep this room unlisted in search results</p>
+                      </div>
+                      <ToggleSwitch
+                        checked={privacySettings.hideFromSearch}
+                        onChange={(checked) =>
+                          setPrivacySettings({ ...privacySettings, hideFromSearch: checked })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end border-t border-white/[0.07] bg-[#090c14] px-6 py-4">
+                  <button
+                    type="button"
+                    onClick={() => handleSavePreferences('privacy')}
+                    className="bg-accent hover:bg-accent-dark rounded-xl px-5 py-2 text-xs font-semibold text-white transition-colors"
+                  >
+                    Save Settings
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {activeCategory === 'danger' && (
+              <section className="overflow-hidden rounded-2xl border border-red-500/30 bg-[#0d111a]">
+                <div className="flex items-center gap-3 border-b border-red-500/20 bg-[#090c14] px-6 py-4">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-red-500/25 bg-red-500/15 text-red-400">
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+                      />
+                    </svg>
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-red-400">Delete Room</h2>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Permanently erase this study room and all stored data.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-6">
+                  <p className="text-xs leading-relaxed text-zinc-400">
+                    Deleting <span className="font-semibold text-zinc-200">{subject.name}</span> permanently
+                    removes all chat messages, AI conversations, artifacts, and member associations. This action cannot be undone.
+                  </p>
+
+                  {!showDeleteConfirm ? (
+                    <div className="mt-5">
+                      <button
+                        type="button"
+                        onClick={() => setShowDeleteConfirm(true)}
+                        className="rounded-xl border border-red-500/35 bg-red-500/12 px-4 py-2 text-xs font-semibold text-red-300 transition-colors hover:bg-red-500 hover:text-white"
+                      >
+                        Delete this room
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-5 space-y-3 rounded-xl border border-red-500/25 bg-[#06080d] p-4">
+                      <p className="text-xs text-zinc-300">
+                        Type <span className="font-mono font-bold text-red-400">{subject.name}</span> to confirm:
+                      </p>
+                      <input
+                        type="text"
+                        value={deleteConfirmText}
+                        onChange={(e) => setDeleteConfirmText(e.target.value)}
+                        className="w-full rounded-xl border border-red-500/35 bg-[#0d111a] px-3.5 py-2.5 text-sm text-white placeholder-zinc-600 outline-none focus:border-red-500"
+                        placeholder="Enter room name"
+                      />
+                      <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleDelete}
+                          disabled={deleteConfirmText !== subject.name || deleteSubjectMutation.isPending}
+                          className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {deleteSubjectMutation.isPending ? 'Deleting...' : 'Permanently Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowDeleteConfirm(false);
+                            setDeleteConfirmText('');
+                          }}
+                          className="rounded-xl border border-white/[0.08] bg-[#0f1420] px-4 py-2 text-xs font-semibold text-zinc-300 transition-colors hover:text-white"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
 }

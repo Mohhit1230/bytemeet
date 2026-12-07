@@ -10,7 +10,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
 import type { Subject } from '@/types/database';
-import { clearDashboardSubjectsCache } from '@/lib/roomSessionCache';
+import { clearDashboardSubjectsCache, removeRoomCache } from '@/lib/roomSessionCache';
 
 interface SubjectsData {
   owned: Subject[];
@@ -104,6 +104,7 @@ export function useUpdateSubjectMutation() {
     },
     onSuccess: (updatedSubject, { id }) => {
       clearDashboardSubjectsCache();
+      removeRoomCache(id, 'subject');
       // Update the cache
       queryClient.setQueryData<SubjectsData>(queryKeys.subjects.lists(), (old) => {
         if (!old) return old;
@@ -134,6 +135,7 @@ export function useRegenerateCodeMutation() {
     },
     onSuccess: (updatedSubject, id) => {
       clearDashboardSubjectsCache();
+      removeRoomCache(id, 'subject');
       queryClient.setQueryData<SubjectsData>(queryKeys.subjects.lists(), (old) => {
         if (!old) return old;
         return {
@@ -161,6 +163,7 @@ export function useDeleteSubjectMutation() {
     },
     onSuccess: (deletedId) => {
       clearDashboardSubjectsCache();
+      removeRoomCache(deletedId, 'subject');
       // Remove from cache
       queryClient.setQueryData<SubjectsData>(queryKeys.subjects.lists(), (old) => {
         if (!old) return old;

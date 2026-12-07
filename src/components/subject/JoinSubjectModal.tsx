@@ -6,307 +6,400 @@
 
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import gsap from 'gsap';
 import { useJoinSubjectMutation } from '@/hooks/queries';
 
 interface JoinSubjectModalProps {
-    isOpen: boolean;
-    onClose: () => void;
-    onSuccess?: () => void;
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess?: () => void;
+}
+
+function extractInviteCode(rawValue: string): string {
+  const trimmed = rawValue.trim();
+  if (trimmed.includes('/')) {
+    const segments = trimmed.split('/').filter(Boolean);
+    const lastSegment = segments[segments.length - 1] || '';
+    return lastSegment.replace(/\s+/g, '').toUpperCase().slice(0, 10);
+  }
+  return trimmed.replace(/\s+/g, '').toUpperCase().slice(0, 10);
 }
 
 export function JoinSubjectModal({ isOpen, onClose, onSuccess }: JoinSubjectModalProps) {
-    const router = useRouter();
-    const joinSubjectMutation = useJoinSubjectMutation();
-    const loading = joinSubjectMutation.isPending;
+  const joinSubjectMutation = useJoinSubjectMutation();
+  const loading = joinSubjectMutation.isPending;
 
-    const [inviteCode, setInviteCode] = useState('');
-    const [error, setError] = useState<string | null>(null);
-    const [success, setSuccess] = useState(false);
+  const [inviteCode, setInviteCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
 
-    // Refs for GSAP
-    const overlayRef = useRef<HTMLDivElement>(null);
-    const modalRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    /**
-     * GSAP open animation
-     */
-    useEffect(() => {
-        if (isOpen && overlayRef.current && modalRef.current) {
-            gsap.fromTo(
-                overlayRef.current,
-                { opacity: 0 },
-                { opacity: 1, duration: 0.3, ease: 'power2.out' }
-            );
-
-            gsap.fromTo(
-                modalRef.current,
-                {
-                    scale: 0.9,
-                    opacity: 0,
-                    y: 20,
-                },
-                {
-                    scale: 1,
-                    opacity: 1,
-                    y: 0,
-                    duration: 0.4,
-                    ease: 'back.out(1.2)',
-                }
-            );
-        }
-    }, [isOpen]);
-
-    /**
-     * Reset state when modal opens
-     */
-    useEffect(() => {
-        if (isOpen) {
-            setInviteCode('');
-            setError(null);
-            setSuccess(false);
-        }
-    }, [isOpen]);
-
-    /**
-     * Close with animation
-     */
-    const handleClose = () => {
-        if (overlayRef.current && modalRef.current) {
-            const tl = gsap.timeline({
-                onComplete: () => {
-                    onClose();
-                    setInviteCode('');
-                    setError(null);
-                    setSuccess(false);
-                },
-            });
-
-            tl.to(modalRef.current, {
-                scale: 0.9,
-                opacity: 0,
-                y: 20,
-                duration: 0.3,
-                ease: 'power2.in',
-            }).to(
-                overlayRef.current,
-                {
-                    opacity: 0,
-                    duration: 0.2,
-                },
-                '-=0.1'
-            );
-        } else {
-            onClose();
-        }
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+      }
     };
+  }, []);
 
-    /**
-     * Handle form submission
-     */
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
+  useEffect(() => {
+    if (isOpen && overlayRef.current && modalRef.current) {
+      gsap.fromTo(
+        overlayRef.current,
+        { opacity: 0 },
+        { opacity: 1, duration: 0.25, ease: 'power2.out' }
+      );
 
-        // Validate code - accept 10-character codes (case-insensitive)
-        const normalizedCode = inviteCode.trim().toUpperCase();
-        if (!normalizedCode || normalizedCode.length !== 10) {
-            setError('Please enter a valid 10-character invite code');
-            return;
-        }
+      if (modalRef.current) {
+        gsap.fromTo(
+          modalRef.current,
+          {
+            scale: 0.95,
+            opacity: 0,
+            y: 16,
+          },
+          {
+            scale: 1,
+            opacity: 1,
+            y: 0,
+            duration: 0.3,
+            ease: 'power3.out',
+          }
+        );
+      }
+    }
+  }, [isOpen]);
 
-        try {
-            setError(null);
-            await joinSubjectMutation.mutateAsync(normalizedCode);
+  const handleClose = useCallback(() => {
+    if (loading) return;
+    if (overlayRef.current && modalRef.current) {
+      const tl = gsap.timeline({
+        onComplete: () => {
+          onClose();
+          setInviteCode('');
+          setError(null);
+          setSuccess(false);
+        },
+      });
 
-            setSuccess(true);
+      tl.to(modalRef.current, {
+        scale: 0.95,
+        opacity: 0,
+        y: 12,
+        duration: 0.2,
+        ease: 'power2.in',
+      }).to(
+        overlayRef.current,
+        {
+          opacity: 0,
+          duration: 0.15,
+        },
+        '-=0.1'
+      );
+    } else {
+      onClose();
+    }
+  }, [loading, onClose]);
 
-            // Success animation
-            if (modalRef.current) {
-                gsap.to(modalRef.current, {
-                    scale: 1.05,
-                    duration: 0.2,
-                    ease: 'power2.out',
-                    yoyo: true,
-                    repeat: 1,
-                    onComplete: () => {
-                        setTimeout(() => {
-                            handleClose();
-                            onSuccess?.();
-                        }, 1000);
-                    },
-                });
-            }
-        } catch (err: unknown) {
-            const errorMessage = err instanceof Error ? err.message : 'Failed to join subject';
-            setError(errorMessage);
-
-            // Shake animation on error
-            if (modalRef.current) {
-                gsap.to(modalRef.current, {
-                    keyframes: [
-                        { x: -10, duration: 0.1 },
-                        { x: 10, duration: 0.1 },
-                        { x: -10, duration: 0.1 },
-                        { x: 10, duration: 0.1 },
-                        { x: 0, duration: 0.05 },
-                    ],
-                    ease: 'power2.inOut',
-                });
-            }
-        }
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleClose();
+      }
     };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, handleClose]);
 
-    if (!isOpen) return null;
+  const handlePasteFromClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        setInviteCode(extractInviteCode(text));
+        setError(null);
+      }
+    } catch {
+      // Clipboard access blocked by browser permission; user can paste manually
+    }
+  };
 
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            {/* Overlay */}
-            <div
-                ref={overlayRef}
-                className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-                onClick={handleClose}
-            />
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
 
-            {/* Modal */}
-            <div
-                ref={modalRef}
-                className="border-bg-200 relative w-full max-w-md rounded-2xl border bg-bg-200/60 shadow-2xl"
-                onClick={(e) => e.stopPropagation()}
-            >
-                {/* Header */}
-                <div className="border-bg-200 border-b px-6 py-4">
-                    <div className="flex items-center justify-between">
-                        <h2 className="from-accent-light to-accent bg-linear-to-r bg-clip-text text-2xl font-bold text-transparent">
-                            Join with Invite Code
-                        </h2>
-                        <button
-                            onClick={handleClose}
-                            className="hover:bg-bg-200 rounded-lg p-2 text-gray-400 transition-colors hover:text-white"
-                        >
-                            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M6 18L18 6M6 6l12 12"
-                                />
-                            </svg>
-                        </button>
-                    </div>
-                </div>
+    const normalizedCode = inviteCode.trim().toUpperCase();
+    if (!normalizedCode || normalizedCode.length !== 10) {
+      setError('Please enter a valid 10-character invite code');
+      return;
+    }
 
-                {/* Body */}
-                <div className="px-6 py-6">
-                    {success ? (
-                        /* Success State */
-                        <div className="space-y-4 text-center">
-                            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-500/10">
-                                <svg
-                                    className="h-8 w-8 text-green-500"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        strokeWidth={2}
-                                        d="M5 13l4 4L19 7"
-                                    />
-                                </svg>
-                            </div>
-                            <h3 className="text-xl font-semibold text-white">Request Sent!</h3>
-                            <p className="text-gray-400">
-                                Your join request has been sent. You&apos;ll be notified when approved.
-                            </p>
-                        </div>
-                    ) : (
-                        /* Form */
-                        <form onSubmit={handleSubmit} className="space-y-4">
-                            {/* Error Message */}
-                            {error && (
-                                <div className="rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400">
-                                    {error}
-                                </div>
-                            )}
+    try {
+      setError(null);
+      await joinSubjectMutation.mutateAsync(normalizedCode);
 
-                            {/* Invite Code Input */}
-                            <div>
-                                <label htmlFor="inviteCode" className="mb-2 block text-sm font-medium text-gray-300">
-                                    Invite Code <span className="text-accent">*</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    id="inviteCode"
-                                    value={inviteCode}
-                                    onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                                    maxLength={10}
-                                    className="bg-bg-100 border-bg-200 focus:border-accent focus:ring-accent/20 w-full rounded-lg border px-4 py-3 text-center font-mono text-xl font-semibold tracking-widest text-white uppercase placeholder-gray-500 transition-all focus:ring-2 focus:outline-none"
-                                    placeholder="DXPVZ3DEKD"
-                                    disabled={loading}
-                                    autoFocus
-                                />
-                                <p className="mt-2 text-center text-xs text-gray-500">
-                                    10 characters, case-insensitive
-                                </p>
-                            </div>
+      setSuccess(true);
+      closeTimerRef.current = setTimeout(() => {
+        onClose();
+        setInviteCode('');
+        setError(null);
+        setSuccess(false);
+        onSuccess?.();
+      }, 1100);
+    } catch (err: unknown) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to join subject';
+      setError(errorMessage);
 
-                            {/* Info */}
-                            <div className="bg-accent/5 border-accent/20 rounded-lg border p-3">
-                                <p className="text-sm text-gray-300">
-                                    <span className="text-accent font-semibold">Tip:</span> Ask your friend or instructor for the invite code to join their study room.
-                                </p>
-                            </div>
+      if (modalRef.current) {
+        gsap.to(modalRef.current, {
+          keyframes: [
+            { x: -8, duration: 0.08 },
+            { x: 8, duration: 0.08 },
+            { x: -6, duration: 0.08 },
+            { x: 6, duration: 0.08 },
+            { x: 0, duration: 0.05 },
+          ],
+          ease: 'power2.inOut',
+        });
+      }
+    }
+  };
 
-                            {/* Actions */}
-                            <div className="flex gap-3 pt-2">
-                                <button
-                                    type="button"
-                                    onClick={handleClose}
-                                    disabled={loading}
-                                    className="bg-bg-200 hover:bg-bg-300 flex-1 rounded-lg px-4 py-3 font-semibold text-white transition-all focus:ring-2 focus:ring-gray-500/50 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={loading || inviteCode.length !== 10}
-                                    className="from-accent-light to-accent hover:from-accent hover:to-accent-dark focus:ring-accent/50 flex-1 transform rounded-lg bg-linear-to-r px-4 py-3 font-semibold text-white transition-all hover:scale-[1.02] focus:ring-2 focus:outline-none active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
-                                >
-                                    {loading ? (
-                                        <span className="flex items-center justify-center gap-2">
-                                            <svg className="h-5 w-5 animate-spin" viewBox="0 0 24 24">
-                                                <circle
-                                                    className="opacity-25"
-                                                    cx="12"
-                                                    cy="12"
-                                                    r="10"
-                                                    stroke="currentColor"
-                                                    strokeWidth="4"
-                                                    fill="none"
-                                                />
-                                                <path
-                                                    className="opacity-75"
-                                                    fill="currentColor"
-                                                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                                />
-                                            </svg>
-                                            Joining...
-                                        </span>
-                                    ) : (
-                                        'Join Room'
-                                    )}
-                                </button>
-                            </div>
-                        </form>
-                    )}
-                </div>
+  if (!isOpen) return null;
+
+  const isReady = inviteCode.length === 10;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="join-subject-title"
+    >
+      {/* Overlay */}
+      <div
+        ref={overlayRef}
+        className="absolute inset-0 bg-black/75 backdrop-blur-md"
+        onClick={handleClose}
+      />
+
+      {/* Modal Frame */}
+      <div
+        ref={modalRef}
+        className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0e111a] shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 border-b border-white/[0.07] bg-[#0a0d14] px-6 py-4">
+          <div className="flex items-center gap-3.5">
+            <div className="border-accent/25 bg-accent/12 text-accent flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border">
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"
+                />
+              </svg>
             </div>
+            <div>
+              <h2 id="join-subject-title" className="text-base font-bold text-white">
+                Join with Invite Code
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Enter a 10-character code or paste an invite link from your team.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleClose}
+            disabled={loading}
+            className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
+            aria-label="Close modal"
+          >
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
         </div>
-    );
+
+        {/* Body */}
+        {success ? (
+          <div className="px-6 py-10 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/12">
+              <svg
+                className="h-7 w-7 text-emerald-400"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2.2}
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            </div>
+            <h3 className="text-lg font-bold text-white">Request Sent</h3>
+            <p className="mx-auto mt-1.5 max-w-xs text-xs leading-relaxed text-zinc-400">
+              Your join request has been delivered. You&apos;ll see the room on your dashboard once approved.
+            </p>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit}>
+            <div className="space-y-5 px-6 py-5">
+              {error && (
+                <div className="flex items-center gap-2.5 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-xs font-medium text-red-300">
+                  <svg className="h-4 w-4 shrink-0 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {/* Invite Code Field */}
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <label htmlFor="inviteCode" className="text-xs font-semibold text-zinc-200">
+                    Invite Code <span className="text-accent">*</span>
+                  </label>
+                  <span
+                    className={`text-[11px] font-medium tabular-nums ${
+                      isReady ? 'text-emerald-400' : 'text-zinc-500'
+                    }`}
+                  >
+                    {inviteCode.length}/10 {isReady ? 'Ready' : 'characters'}
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <input
+                    type="text"
+                    id="inviteCode"
+                    value={inviteCode}
+                    onChange={(e) => {
+                      setInviteCode(extractInviteCode(e.target.value));
+                      if (error) setError(null);
+                    }}
+                    className={`focus:ring-accent/15 w-full rounded-xl border bg-[#07090e] py-3 pr-20 pl-4 font-mono text-lg font-bold tracking-[0.22em] text-white uppercase placeholder-zinc-600 transition-colors outline-none focus:ring-2 ${
+                      error
+                        ? 'border-red-500/60 focus:border-red-500'
+                        : 'focus:border-accent/60 border-white/[0.09]'
+                    }`}
+                    placeholder="DXPVZ3DEKD"
+                    disabled={loading}
+                    autoFocus
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+
+                  <div className="absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1">
+                    {inviteCode ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInviteCode('');
+                          setError(null);
+                        }}
+                        disabled={loading}
+                        className="rounded-lg border border-white/[0.08] bg-[#141926] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-[#1a2030] hover:text-white"
+                      >
+                        Clear
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handlePasteFromClipboard}
+                        disabled={loading}
+                        className="rounded-lg border border-white/[0.08] bg-[#141926] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-[#1a2030] hover:text-white"
+                      >
+                        Paste
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* 10-character progress segments */}
+                <div className="mt-2.5 grid grid-cols-10 gap-1.5">
+                  {Array.from({ length: 10 }).map((_, index) => (
+                    <span
+                      key={index}
+                      className={`h-1 rounded-full transition-colors ${
+                        index < inviteCode.length
+                          ? isReady
+                            ? 'bg-emerald-400'
+                            : 'bg-accent'
+                          : 'bg-white/[0.08]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Info Callout */}
+              <div className="flex items-start gap-3 rounded-xl border border-white/[0.07] bg-[#111520] px-3.5 py-3">
+                <div className="bg-accent/15 text-accent mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg">
+                  <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                    />
+                  </svg>
+                </div>
+                <p className="text-xs leading-relaxed text-zinc-400">
+                  Codes are case-insensitive. You can also paste a full ByteMeet invite link and
+                  we&apos;ll extract the code for you.
+                </p>
+              </div>
+            </div>
+
+            {/* Footer Actions */}
+            <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.07] bg-[#0a0d14] px-6 py-4">
+              <button
+                type="button"
+                onClick={handleClose}
+                disabled={loading}
+                className="rounded-xl border border-white/[0.08] bg-[#141926] px-4 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-white/[0.16] hover:bg-[#1a2030] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={loading || !isReady}
+                className="bg-accent hover:bg-accent-dark inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {loading ? (
+                  <>
+                    <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24">
+                      <circle
+                        className="opacity-25"
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        stroke="currentColor"
+                        strokeWidth="4"
+                        fill="none"
+                      />
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      />
+                    </svg>
+                    <span>Joining...</span>
+                  </>
+                ) : (
+                  <span>Join Room</span>
+                )}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default JoinSubjectModal;
-

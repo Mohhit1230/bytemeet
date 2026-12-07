@@ -9,7 +9,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
-import { clearDashboardSubjectsCache } from '@/lib/roomSessionCache';
+import { clearDashboardSubjectsCache, removeRoomCache } from '@/lib/roomSessionCache';
 
 interface PendingRequest {
   _id: string;
@@ -114,6 +114,8 @@ export function useApproveRequestMutation() {
       }
     },
     onSettled: (_, __, { subjectId }) => {
+      removeRoomCache(subjectId, 'subject');
+      removeRoomCache(subjectId, 'pending_requests');
       queryClient.invalidateQueries({
         queryKey: queryKeys.membership.pendingRequests(subjectId),
       });
@@ -165,6 +167,8 @@ export function useRejectRequestMutation() {
       }
     },
     onSettled: (_, __, { subjectId }) => {
+      removeRoomCache(subjectId, 'subject');
+      removeRoomCache(subjectId, 'pending_requests');
       queryClient.invalidateQueries({
         queryKey: queryKeys.membership.pendingRequests(subjectId),
       });
@@ -188,6 +192,7 @@ export function useRemoveMemberMutation() {
       throw new Error(response.data.message || 'Failed to remove member');
     },
     onSettled: (_, __, { subjectId }) => {
+      removeRoomCache(subjectId, 'subject');
       queryClient.invalidateQueries({ queryKey: queryKeys.subjects.members(subjectId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.subjects.detail(subjectId) });
     },

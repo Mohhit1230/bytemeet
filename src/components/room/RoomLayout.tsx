@@ -1,17 +1,16 @@
 /**
- * Room Layout Component - Claude-Style Design
+ * Room Layout Component
  *
- * A modern room interface with side-by-side resizable panels
- * inspired by Claude's AI chat + artifacts workflow
+ * Ergonomic dark workspace with collapsible navigation rail,
+ * unified command navbar, and flexible side-by-side split view.
  */
 
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import gsap from 'gsap';
 import { RoomNavbar } from './RoomNavbar';
 import { RoomSidebar } from './RoomSidebar';
-import { ActivityStrip } from './ActivityStrip';
 import { FriendsChat } from '../chat/FriendsChat';
 import { VideoCall } from '../video/VideoCall';
 import { AIChat } from '../chat/AIChat';
@@ -25,62 +24,92 @@ interface RoomLayoutProps {
 }
 
 export type ActiveSection = 'chat' | 'video' | 'ai' | 'canvas';
+type RightPanelSection = 'ai' | 'chat' | 'canvas';
+
+const rightPanelOptions: { id: RightPanelSection; label: string }[] = [
+  { id: 'ai', label: 'AI Tutor' },
+  { id: 'chat', label: 'Team Chat' },
+  { id: 'canvas', label: 'Canvas' },
+];
 
 export function RoomLayout({ subject }: RoomLayoutProps) {
   const isSmallScreen = useIsSmallScreen();
   const [activeSection, setActiveSection] = useState<ActiveSection>('ai');
-  const [callMode, setCallMode] = useState<'video' | 'audio' | null>(null);
+  const [rightSection, setRightSection] = useState<RightPanelSection>('canvas');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [manualSidebarState, setManualSidebarState] = useState<boolean | null>(null);
   const [isInVideoCall, setIsInVideoCall] = useState(false);
 
-  // Panel system - for resizable side-by-side view
+  // Split view state
   const [showRightPanel, setShowRightPanel] = useState(false);
-  const [rightPanelWidth, setRightPanelWidth] = useState(45); // percentage
+  const [rightPanelWidth, setRightPanelWidth] = useState(44); // percentage
   const [isResizing, setIsResizing] = useState(false);
 
-  // Check if current user is an owner of this subject
+  const approvedMembers = useMemo(
+    () =>
+      subject.members?.filter(
+        (m: SubjectMember) => !m.status || m.status.toUpperCase() === 'APPROVED'
+      ) || [],
+    [subject.members]
+  );
+
   // Owners can kick participants from video calls
-  const isOwner = React.useMemo(() => {
+  const isOwner = useMemo(() => {
+    const subjectRole = (
+      (subject as Subject & { myRole?: string; role?: string }).myRole ||
+      (subject as Subject & { role?: string }).role ||
+      ''
+    ).toUpperCase();
+    if (subjectRole === 'OWNER' || subjectRole === 'ADMIN') {
+      return true;
+    }
+
     const currentUserId = typeof window !== 'undefined' ? localStorage.getItem('userId') : null;
     if (!currentUserId || !subject.members) return false;
 
-    const currentMember = subject.members.find(m => m.user_id === currentUserId);
-    return currentMember?.role === 'owner' || currentMember?.role === 'admin';
-  }, [subject.members]);
+    const currentMember = subject.members.find(
+      (m) =>
+        (m as unknown as { user?: { id?: string } }).user?.id === currentUserId ||
+        m.user_id === currentUserId
+    );
+    const memberRole = (currentMember?.role || '').toUpperCase();
+    return memberRole === 'OWNER' || memberRole === 'ADMIN';
+  }, [subject]);
 
-  // Derive sidebar collapsed state: 
-  // - Manual override takes precedence
-  // - Auto-collapse when in video call (for more screen space)
-  // - Auto-collapse when right panel is open
+  // Auto-collapse sidebar when in split view or active video call unless manually toggled
   const sidebarCollapsed =
     manualSidebarState !== null
       ? manualSidebarState
       : !isSmallScreen && (showRightPanel || isInVideoCall);
 
-  // Refs
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const resizeHandleRef = useRef<HTMLDivElement>(null);
 
-  /**
-   * GSAP entrance animation
-   */
   useEffect(() => {
     const ctx = gsap.context(() => {
       gsap.fromTo(
         containerRef.current,
         { opacity: 0 },
-        { opacity: 1, duration: 0.4, ease: 'power2.out' }
+        { opacity: 1, duration: 0.35, ease: 'power2.out' }
       );
     }, containerRef);
 
     return () => ctx.revert();
   }, []);
 
-  /**
-   * Handle resizing
-   */
+  const handleSectionChange = useCallback(
+    (next: ActiveSection) => {
+      setActiveSection(next);
+      // Avoid showing the same panel on both sides in split view
+      if (next === rightSection) {
+        if (next === 'ai') setRightSection('canvas');
+        else if (next === 'canvas') setRightSection('ai');
+        else setRightSection('ai');
+      }
+    },
+    [rightSection]
+  );
+
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     setIsResizing(true);
@@ -94,9 +123,7 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
 
       const containerRect = contentRef.current.getBoundingClientRect();
       const newWidth = ((containerRect.right - e.clientX) / containerRect.width) * 100;
-
-      // Clamp between 25% and 65%
-      setRightPanelWidth(Math.min(65, Math.max(25, newWidth)));
+      setRightPanelWidth(Math.min(62, Math.max(28, newWidth)));
     };
 
     const handleMouseUp = () => {
@@ -112,29 +139,14 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
     };
   }, [isResizing]);
 
-  /**
-   * Handle call actions
-   */
-  const _handleStartCall = useCallback((mode: 'video' | 'audio') => {
-    setCallMode(mode);
-    setActiveSection('video');
-  }, []);
-
-  const handleEndCall = useCallback(() => {
-    setCallMode(null);
-  }, []);
-
-  /**
-   * Get section title
-   */
   const getSectionTitle = () => {
     switch (activeSection) {
       case 'chat':
         return 'Team Chat';
       case 'video':
-        return callMode ? `${callMode === 'video' ? 'Video' : 'Audio'} Call` : 'Video Room';
+        return 'Video Call';
       case 'ai':
-        return 'AI Assistant';
+        return 'AI Tutor';
       case 'canvas':
         return 'Canvas';
       default:
@@ -142,18 +154,14 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
     }
   };
 
-  /**
-   * Render left panel content
-   */
-  const renderLeftPanel = () => {
-    switch (activeSection) {
+  const renderSection = (section: ActiveSection) => {
+    switch (section) {
       case 'chat':
         return <FriendsChat subjectId={subject.id} />;
       case 'video':
         return (
           <VideoCall
             subjectId={subject.id}
-            audioOnly={callMode === 'audio'}
             onCallStateChange={setIsInVideoCall}
             isOwner={isOwner}
           />
@@ -167,125 +175,113 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
     }
   };
 
-  /**
-   * Render right panel content (Canvas or complementary view)
-   */
-  const renderRightPanel = () => {
-    // Right panel shows Canvas when AI is active, or AI when Canvas is active
-    if (activeSection === 'ai') {
-      return <Canvas subjectId={subject.id} />;
-    } else if (activeSection === 'canvas') {
-      return <AIChat subjectId={subject.id} />;
-    } else if (activeSection === 'chat') {
-      return <AIChat subjectId={subject.id} />;
-    } else {
-      // For video, show team chat
-      return <FriendsChat subjectId={subject.id} />;
-    }
-  };
-
-  /**
-   * Get right panel title
-   */
-  const getRightPanelTitle = () => {
-    if (activeSection === 'ai') return 'Canvas';
-    if (activeSection === 'canvas') return 'AI Assistant';
-    if (activeSection === 'chat') return 'AI Assistant';
-    return 'Team Chat';
-  };
+  const isSplitOpen = showRightPanel && !isSmallScreen;
 
   return (
     <div
       ref={containerRef}
-      className="selection:bg-accent/30 flex h-screen overflow-hidden bg-bg-500 text-white"
+      className="selection:bg-accent/30 bg-room-canvas flex h-screen overflow-hidden text-zinc-100"
     >
-      {/* Background Ambience */}
-
-      {/* Left Sidebar - Navigation */}
+      {/* Left Navigation Rail */}
       {!isSmallScreen && (
         <RoomSidebar
           activeSection={activeSection}
-          onSectionChange={setActiveSection}
+          onSectionChange={handleSectionChange}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setManualSidebarState(!sidebarCollapsed)}
           subject={subject}
         />
       )}
 
-      {/* Main Content Area */}
+      {/* Main Workspace Column */}
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
-        {/* Top Navbar */}
         <RoomNavbar
           subject={subject}
           sectionTitle={getSectionTitle()}
           onOpenSettings={() => setSettingsOpen(true)}
           isSmallScreen={isSmallScreen}
           activeSection={activeSection}
-          onSectionChange={setActiveSection}
+          onSectionChange={handleSectionChange}
+          showRightPanel={showRightPanel}
+          onToggleRightPanel={() => setShowRightPanel((prev) => !prev)}
+          members={approvedMembers}
         />
 
-        {/* Content Container - Side by Side Panels */}
+        {/* Workspace Stage */}
         <div
           ref={contentRef}
-          className="relative flex flex-1 gap-0 overflow-hidden p-2 md:p-4 md:pt-0"
+          className="relative flex flex-1 gap-0 overflow-hidden p-2 sm:p-3"
         >
-          {/* Left Panel - Primary Content */}
+          {/* Primary Panel */}
           <div
-            className="min-w-0 flex-1 overflow-hidden rounded-l-2xl border border-r-0 border-white/5 bg-bg-500"
+            className={`bg-room-surface min-w-0 flex-1 overflow-hidden border border-white/[0.09] shadow-[0_24px_60px_rgba(0,0,0,0.75)] ${
+              isSplitOpen ? 'rounded-2xl rounded-r-none border-r-0' : 'rounded-2xl'
+            }`}
             style={{
-              width: showRightPanel && !isSmallScreen ? `${100 - rightPanelWidth}%` : '100%',
-              borderRadius: showRightPanel && !isSmallScreen ? '1rem 0 0 1rem' : '1rem',
+              width: isSplitOpen ? `${100 - rightPanelWidth}%` : '100%',
             }}
           >
-            <div className="h-full w-full overflow-hidden">{renderLeftPanel()}</div>
+            <div className="h-full w-full overflow-hidden">{renderSection(activeSection)}</div>
           </div>
 
-          {/* Resize Handle */}
-          {showRightPanel && !isSmallScreen && (
+          {/* Resize Divider */}
+          {isSplitOpen && (
             <div
-              ref={resizeHandleRef}
               onMouseDown={handleMouseDown}
-              className={`group relative z-20 w-1 shrink-0 cursor-col-resize ${isResizing ? 'bg-accent' : 'hover:bg-accent/50 bg-white/10'} transition-colors`}
+              className="group relative z-20 flex w-2 shrink-0 cursor-col-resize items-center justify-center"
+              title="Drag to resize"
             >
-              {/* Visual indicator */}
-              <div className="absolute top-1/2 left-1/2 flex h-8 w-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-inherit opacity-0 transition-opacity group-hover:opacity-100">
-                <svg className="h-3 w-3 text-white/50" viewBox="0 0 24 24" fill="currentColor">
-                  <circle cx="9" cy="8" r="2" />
-                  <circle cx="15" cy="8" r="2" />
-                  <circle cx="9" cy="12" r="2" />
-                  <circle cx="15" cy="12" r="2" />
-                  <circle cx="9" cy="16" r="2" />
-                  <circle cx="15" cy="16" r="2" />
-                </svg>
+              <div
+                className={`h-full w-[2px] transition-colors ${
+                  isResizing ? 'bg-accent' : 'group-hover:bg-accent/70 bg-white/[0.07]'
+                }`}
+              />
+              <div className="bg-room-elevated group-hover:border-accent/50 absolute flex h-8 w-3.5 items-center justify-center rounded-full border border-white/[0.12] shadow-md transition-colors">
+                <span className="h-3 w-[2px] rounded-full bg-zinc-400 group-hover:bg-white" />
               </div>
             </div>
           )}
 
-          {/* Right Panel - Secondary Content */}
-          {showRightPanel && !isSmallScreen && (
+          {/* Secondary Split Panel */}
+          {isSplitOpen && (
             <div
-              className="flex flex-col overflow-hidden rounded-r-2xl border border-l-0 border-white/5 bg-bg-500"
+              className="bg-room-surface flex flex-col overflow-hidden rounded-2xl rounded-l-none border border-l-0 border-white/[0.09] shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
               style={{ width: `${rightPanelWidth}%` }}
             >
-              {/* Right Panel Header */}
-              <div className="flex shrink-0 items-center justify-between border-b border-white/5 bg-black/30 px-4 py-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-white">{getRightPanelTitle()}</span>
+              {/* Split Panel Header */}
+              <div className="bg-room-well flex h-11 shrink-0 items-center justify-between border-b border-white/[0.06] px-3">
+                <div className="flex items-center gap-1 rounded-lg bg-white/[0.03] p-0.5">
+                  {rightPanelOptions
+                    .filter((opt) => opt.id !== activeSection)
+                    .map((opt) => (
+                      <button
+                        key={opt.id}
+                        onClick={() => setRightSection(opt.id)}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                          rightSection === opt.id
+                            ? 'bg-room-elevated text-white shadow-sm'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                 </div>
+
                 <div className="flex items-center gap-1">
-                  {/* Swap panels button */}
                   <button
                     onClick={() => {
-                      // Swap the active section to show the right panel content on left
-                      if (activeSection === 'ai') setActiveSection('canvas');
-                      else if (activeSection === 'canvas') setActiveSection('ai');
-                      else if (activeSection === 'chat') setActiveSection('ai');
+                      const prevLeft = activeSection;
+                      setActiveSection(rightSection);
+                      if (prevLeft === 'ai' || prevLeft === 'chat' || prevLeft === 'canvas') {
+                        setRightSection(prevLeft);
+                      }
                     }}
-                    className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white"
+                    className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
                     title="Swap panels"
                   >
                     <svg
-                      className="h-4 w-4"
+                      className="h-3.5 w-3.5"
                       fill="none"
                       viewBox="0 0 24 24"
                       stroke="currentColor"
@@ -298,14 +294,13 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
                       />
                     </svg>
                   </button>
-                  {/* Close panel button */}
                   <button
                     onClick={() => setShowRightPanel(false)}
-                    className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white"
-                    title="Close panel"
+                    className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+                    title="Close split view"
                   >
                     <svg
-                      className="h-4 w-4"
+                      className="h-3.5 w-3.5"
                       fill="none"
                       viewBox="0 0 24 24"
                       stroke="currentColor"
@@ -317,113 +312,10 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
                 </div>
               </div>
 
-              {/* Right Panel Content */}
-              <div className="flex-1 overflow-hidden">{renderRightPanel()}</div>
-            </div>
-          )}
-
-          {/* Toggle Right Panel Button (when closed) */}
-          {!isSmallScreen && (
-            <button
-              onClick={() => setShowRightPanel((prev) => !prev)}
-              className="absolute top-2 right-5 z-30 flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 p-2 text-sm text-gray-400 transition-all hover:bg-white/10 hover:text-white"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="lucide lucide-panel-right-icon lucide-panel-right"
-              >
-                <rect width="18" height="18" x="3" y="3" rx="2" />
-                <path d="M15 3v18" />
-              </svg>{' '}
-            </button>
-          )}
-
-          {/* Activity Strip - Far Right */}
-          {!isSmallScreen && (
-            <div className="ml-4 hidden h-full 2xl:block">
-              <ActivityStrip
-                members={
-                  subject.members?.filter((m: SubjectMember) => m.status === 'approved') || []
-                }
-              />
+              <div className="flex-1 overflow-hidden">{renderSection(rightSection)}</div>
             </div>
           )}
         </div>
-
-        {/* Bottom Action Bar - Only shown for Video section */}
-        {activeSection === 'video' && callMode && (
-          <div className="border-t border-white/5 bg-black/30 px-4 py-4">
-            <div className="flex items-center justify-center gap-3">
-              <button
-                onClick={() => { }}
-                className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/5 text-white transition-colors hover:bg-white/10"
-                title="Toggle Microphone"
-              >
-                <svg
-                  className="h-5 w-5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"
-                  />
-                </svg>
-              </button>
-              {callMode === 'video' && (
-                <button
-                  onClick={() => { }}
-                  className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/5 text-white transition-colors hover:bg-white/10"
-                  title="Toggle Camera"
-                >
-                  <svg
-                    className="h-5 w-5"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
-                    />
-                  </svg>
-                </button>
-              )}
-              <button
-                onClick={handleEndCall}
-                className="flex h-12 items-center gap-2 rounded-xl bg-red-500 px-6 text-white transition-colors hover:bg-red-600"
-              >
-                <svg
-                  className="h-5 w-5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M16 8l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M5 3a2 2 0 00-2 2v1c0 8.284 6.716 15 15 15h1a2 2 0 002-2v-3.28a1 1 0 00-.684-.948l-4.493-1.498a1 1 0 00-1.21.502l-1.13 2.257a11.042 11.042 0 01-5.516-5.517l2.257-1.128a1 1 0 00.502-1.21L9.228 3.683A1 1 0 008.28 3H5z"
-                  />
-                </svg>
-                <span className="font-medium">End Call</span>
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Settings Modal */}
@@ -433,11 +325,9 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
         subject={subject}
       />
 
-      {/* Resize cursor overlay */}
       {isResizing && <div className="fixed inset-0 z-50 cursor-col-resize" />}
     </div>
   );
 }
 
 export default RoomLayout;
-

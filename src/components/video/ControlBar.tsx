@@ -51,7 +51,7 @@ export function ControlBar({
       <div className="mx-auto flex max-w-3xl items-center justify-between">
         {/* Left: Participant count & Call duration */}
         <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 backdrop-blur-sm">
+          <div className="bg-room-canvas/85 flex items-center gap-2 rounded-full border border-white/[0.08] px-4 py-2 backdrop-blur-sm">
             <svg className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
                 strokeLinecap="round"
@@ -172,14 +172,14 @@ function ControlButton({
   showLabel = false,
   children,
 }: ControlButtonProps) {
-  let buttonClass = 'bg-white/10 text-white backdrop-blur-sm hover:bg-white/20';
+  let buttonClass = 'bg-room-elevated/90 border border-white/[0.08] text-white backdrop-blur-sm hover:bg-room-card';
 
   if (isDestructive) {
     buttonClass = 'bg-red-500/90 text-white backdrop-blur-sm shadow-lg shadow-red-500/30 hover:bg-red-500';
   } else if (isAccent) {
-    buttonClass = 'bg-blue-500/90 text-white backdrop-blur-sm shadow-lg shadow-blue-500/30 hover:bg-blue-500';
+    buttonClass = 'bg-accent text-white backdrop-blur-sm shadow-lg shadow-accent/30 hover:bg-accent-dark';
   } else if (isActive) {
-    buttonClass = 'bg-white/15 text-white backdrop-blur-sm hover:bg-white/25 ring-2 ring-white/30';
+    buttonClass = 'bg-room-card text-white backdrop-blur-sm hover:bg-white/15 ring-1 ring-white/25';
   }
 
   return (

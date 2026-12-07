@@ -157,7 +157,7 @@ export function VideoCall({ subjectId, audioOnly: _audioOnly = false, onCallStat
     return (
       <div
         ref={containerRef}
-        className="relative flex h-full flex-col bg-bg-400"
+        className="bg-room-surface relative flex h-full flex-col"
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
         onClick={handleClick}
@@ -209,15 +209,15 @@ export function VideoCall({ subjectId, audioOnly: _audioOnly = false, onCallStat
 
   // Pre-join view
   return (
-    <div className="relative flex h-full flex-col bg-bg-400 text-white">
+    <div className="bg-room-surface relative flex h-full flex-col text-zinc-100">
       {/* Main Content */}
       <div className="flex flex-1 flex-col items-center justify-center p-6">
         {/* Animated Icon */}
         <div className="relative mb-8">
-          <div className="absolute inset-0 animate-pulse rounded-3xl bg-emerald-500/20 blur-xl"></div>
-          <div className="relative flex h-24 w-24 items-center justify-center rounded-3xl border border-white/10 bg-bg-400 shadow-2xl">
+          <div className="bg-accent/15 absolute inset-0 animate-pulse rounded-3xl blur-xl"></div>
+          <div className="bg-room-elevated relative flex h-24 w-24 items-center justify-center rounded-3xl border border-white/[0.08] shadow-2xl">
             <svg
-              className="h-12 w-12 text-emerald-400"
+              className="text-accent h-12 w-12"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -256,7 +256,7 @@ export function VideoCall({ subjectId, audioOnly: _audioOnly = false, onCallStat
         <button
           onClick={handleJoin}
           disabled={isConnecting}
-          className="flex items-center gap-3 rounded-full bg-emerald-500 px-8 py-3.5 font-semibold text-white shadow-lg shadow-emerald-500/25 transition-all hover:bg-emerald-600 hover:shadow-xl hover:shadow-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+          className="bg-accent shadow-accent/25 hover:bg-accent-dark hover:shadow-accent/35 flex items-center gap-3 rounded-full px-8 py-3.5 font-semibold text-white shadow-lg transition-all hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isConnecting ? (
             <>
@@ -287,21 +287,21 @@ export function VideoCall({ subjectId, audioOnly: _audioOnly = false, onCallStat
 
         {/* Media info cards */}
         <div className="mt-8 grid grid-cols-2 gap-3">
-          <div className="flex items-center gap-3 rounded-xl bg-white/5 px-4 py-3 backdrop-blur-sm">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-700/50">
-              <svg className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <div className="bg-room-elevated flex items-center gap-3 rounded-xl border border-white/[0.06] px-4 py-3 backdrop-blur-sm">
+            <div className="bg-room-card flex h-10 w-10 items-center justify-center rounded-full">
+              <svg className="h-5 w-5 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
               </svg>
             </div>
             <div>
               <p className="text-sm font-medium text-white">Microphone</p>
-              <p className="text-xs text-gray-500">Off initially</p>
+              <p className="text-xs text-zinc-500">Off initially</p>
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-xl bg-white/5 px-4 py-3 backdrop-blur-sm">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-700/50">
-              <svg className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <div className="bg-room-elevated flex items-center gap-3 rounded-xl border border-white/[0.06] px-4 py-3 backdrop-blur-sm">
+            <div className="bg-room-card flex h-10 w-10 items-center justify-center rounded-full">
+              <svg className="h-5 w-5 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3l18 18" />
               </svg>

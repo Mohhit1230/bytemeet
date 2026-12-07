@@ -16,7 +16,7 @@ interface NotificationBellProps {
 }
 
 export function NotificationBell({ className = '' }: NotificationBellProps) {
-  const { unreadCount, refetchNotifications } = useNotificationContext();
+  const { unreadCount } = useNotificationContext();
   const [isOpen, setIsOpen] = useState(false);
   const bellRef = useRef<HTMLButtonElement>(null);
   const badgeRef = useRef<HTMLSpanElement>(null);
@@ -49,9 +49,6 @@ export function NotificationBell({ className = '' }: NotificationBellProps) {
   }, [unreadCount]);
 
   const handleClick = () => {
-    if (!isOpen) {
-      refetchNotifications();
-    }
     setIsOpen(!isOpen);
   };
 
@@ -60,10 +57,10 @@ export function NotificationBell({ className = '' }: NotificationBellProps) {
       <button
         ref={bellRef}
         onClick={handleClick}
-        className={`relative rounded-full border border-white/5 p-2 transition-all ${
+        className={`relative rounded-lg border border-white/[0.07] p-2 transition-all ${
           isOpen
             ? 'bg-accent/20 text-accent'
-            : 'hover:bg-bg-200 bg-bg-200 text-gray-400 hover:text-white'
+            : 'bg-white/[0.04] text-stone-400 hover:bg-white/[0.08] hover:text-stone-100'
         }`}
         title="Notifications"
         aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}

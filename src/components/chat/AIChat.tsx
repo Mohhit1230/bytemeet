@@ -176,7 +176,7 @@ export function AIChat({ subjectId }: AIChatProps) {
   const isLoading = sending || uploading;
 
   return (
-    <div className="flex h-full flex-col bg-bg-500 text-white">
+    <div className="bg-room-surface flex h-full flex-col text-zinc-100">
       {/* Header */}
       {/* <div className="flex items-center justify-between border-b border-white/5 bg-bg-300 p-4">
         <div className="flex items-center gap-3">
@@ -202,25 +202,44 @@ export function AIChat({ subjectId }: AIChatProps) {
       </div> */}
 
       {/* Messages Area */}
-      <div className="scrollbar-hide flex-1 space-y-6 overflow-y-auto p-4 px-20">
+      <div className="scrollbar-hide flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col space-y-6">
         {messages.length === 0 && !isStreaming && (
-          <div className="flex h-full flex-col items-center justify-center space-y-4 text-center opacity-50">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/5">
+          <div className="my-auto flex flex-col items-center justify-center py-12 text-center">
+            <div className="bg-room-elevated border-accent/25 text-accent mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border shadow-lg shadow-black/30">
               <svg
-                className="h-8 w-8 text-gray-400"
+                className="h-7 w-7"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
+                strokeWidth={1.8}
               >
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"
+                  d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"
                 />
               </svg>
             </div>
-            <p className="text-gray-400">Ask the AI Tutor anything...</p>
+            <h2 className="text-lg font-semibold text-white">AI Tutor is ready</h2>
+            <p className="mt-1 max-w-md text-sm text-zinc-400">
+              Ask a question, upload notes or code, or start from a quick prompt below.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
+              {[
+                'Explain the core concepts simply',
+                'Give me practice questions',
+                'Review and explain a code snippet',
+              ].map((prompt) => (
+                <button
+                  key={prompt}
+                  onClick={() => setInputValue(prompt)}
+                  className="bg-room-elevated hover:bg-room-card hover:border-accent/40 rounded-full border border-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-zinc-300 transition-all hover:text-white"
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -239,7 +258,7 @@ export function AIChat({ subjectId }: AIChatProps) {
             >
               {/* Left side Avatar (Only Assistant) */}
               {isAssistant && (
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+                <div className="bg-room-elevated border-accent/30 text-accent flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border">
                   <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path
                       strokeLinecap="round"
@@ -275,9 +294,9 @@ export function AIChat({ subjectId }: AIChatProps) {
                     const isImage = /\.(jpg|jpeg|png|gif|webp|svg)$/i.test(fileName);
 
                     return (
-                      <div className="flex max-w-xs items-center gap-3 rounded-xl border border-white/10 bg-bg-200 p-3">
+                      <div className="bg-room-elevated flex max-w-xs items-center gap-3 rounded-xl border border-white/[0.07] p-3">
                         <div
-                          className={`flex h-10 w-10 items-center justify-center rounded-lg ${isPdf ? 'bg-red-500/20' : isImage ? 'bg-emerald-500/20' : 'bg-blue-500/20'
+                          className={`flex h-10 w-10 items-center justify-center rounded-lg ${isPdf ? 'bg-accent/15' : isImage ? 'bg-white/[0.06]' : 'bg-white/[0.06]'
                             }`}
                         >
                           {isPdf ? (
@@ -348,10 +367,10 @@ export function AIChat({ subjectId }: AIChatProps) {
                   return (
                     <div
                       className={`rounded-2xl p-4 text-sm leading-relaxed ${isActuallyMe
-                        ? 'border border-white/10 bg-bg-200 text-gray-200'
+                        ? 'border border-[#e94d37]/35 bg-[#1b110f] text-zinc-100'
                         : isAssistant
-                          ? 'border border-blue-500/20 bg-blue-600/10 text-gray-300'
-                          : 'border border-white/10 bg-bg-100 text-gray-200'
+                          ? 'bg-room-elevated border border-white/[0.08] text-zinc-100'
+                          : 'bg-room-card border border-white/[0.08] text-zinc-100'
                         }`}
                     >
                       {/* Check if content has code block */}
@@ -365,17 +384,19 @@ export function AIChat({ subjectId }: AIChatProps) {
                               return (
                                 <div
                                   key={i}
-                                  className="overflow-hidden rounded-lg border border-white/10 bg-bg-500 font-mono text-xs"
+                                  className="bg-room-well overflow-hidden rounded-lg border border-white/[0.08] font-mono text-xs"
                                 >
-                                  <div className="flex items-center justify-between border-b border-white/5 bg-bg-200 px-4 py-2">
-                                    <span className="text-gray-400">{lang}</span>
-                                    <div className="flex gap-1.5">
-                                      <div className="h-2.5 w-2.5 rounded-full bg-red-500/30"></div>
-                                      <div className="h-2.5 w-2.5 rounded-full bg-amber-500/30"></div>
-                                      <div className="h-2.5 w-2.5 rounded-full bg-green-500/30"></div>
-                                    </div>
+                                  <div className="bg-room-elevated flex items-center justify-between border-b border-white/[0.06] px-4 py-2">
+                                    <span className="text-zinc-400">{lang}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => navigator.clipboard?.writeText(code.trim())}
+                                      className="rounded px-2 py-0.5 text-[11px] text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+                                    >
+                                      Copy
+                                    </button>
                                   </div>
-                                  <pre className="overflow-x-auto p-4 whitespace-pre-wrap text-blue-300">
+                                  <pre className="overflow-x-auto p-4 whitespace-pre-wrap text-zinc-200">
                                     {code.trim()}
                                   </pre>
                                 </div>
@@ -412,11 +433,11 @@ export function AIChat({ subjectId }: AIChatProps) {
                 <span className="font-medium text-gray-300">{user?.username}</span>
                 <span>Sending...</span>
               </div>
-              <div className="rounded-2xl p-4 text-sm leading-relaxed border border-white/10 bg-bg-200 text-gray-200 opacity-80">
+              <div className="rounded-2xl border border-[#e94d37]/35 bg-[#1b110f] p-4 text-sm leading-relaxed text-zinc-100 opacity-85">
                 <p className="whitespace-pre-wrap">{pendingMessage.content}</p>
               </div>
             </div>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-yellow-500 text-xs font-bold text-black">
+            <div className="bg-accent flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white">
               {user?.username?.[0]?.toUpperCase() || 'U'}
             </div>
           </div>
@@ -425,7 +446,7 @@ export function AIChat({ subjectId }: AIChatProps) {
         {/* Streaming response */}
         {isStreaming && streamingContent && (
           <div className="flex gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+            <div className="bg-room-elevated border-accent/30 text-accent flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border">
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path
                   strokeLinecap="round"
@@ -445,15 +466,15 @@ export function AIChat({ subjectId }: AIChatProps) {
                     minute: '2-digit',
                   })}
                 </span>
-                <span className="flex items-center gap-1 text-blue-400">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-400"></span>
+                <span className="text-accent flex items-center gap-1">
+                  <span className="bg-accent h-1.5 w-1.5 animate-pulse rounded-full"></span>
                   typing
                 </span>
               </div>
               {/* Streaming Content */}
-              <div className="rounded-2xl border border-blue-500/20 bg-blue-600/10 p-4 text-sm text-gray-300">
+              <div className="bg-room-elevated/90 rounded-2xl border border-white/[0.07] p-4 text-sm text-zinc-200">
                 <p className="whitespace-pre-wrap">{streamingContent}</p>
-                <span className="ml-1 inline-block h-4 w-2 animate-pulse bg-blue-500"></span>
+                <span className="bg-accent ml-1 inline-block h-4 w-2 animate-pulse"></span>
               </div>
             </div>
           </div>
@@ -462,7 +483,7 @@ export function AIChat({ subjectId }: AIChatProps) {
         {/* AI Thinking Indicator - Improved Design */}
         {sending && !streamingContent && (
           <div className="flex gap-3 animate-fadeIn">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+            <div className="bg-room-elevated border-accent/30 text-accent flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border">
               <svg className="h-4 w-4 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path
                   strokeLinecap="round"
@@ -484,19 +505,19 @@ export function AIChat({ subjectId }: AIChatProps) {
                 </span>
               </div>
               {/* Thinking Indicator */}
-              <div className="flex items-center gap-3 rounded-2xl border border-blue-500/20 bg-blue-600/10 px-4 py-3">
-                <span className="text-sm text-gray-400">AI is thinking</span>
+              <div className="bg-room-elevated/90 flex items-center gap-3 rounded-2xl border border-white/[0.07] px-4 py-3">
+                <span className="text-sm text-zinc-400">AI is thinking</span>
                 <div className="flex items-center gap-1">
                   <div
-                    className="h-1.5 w-1.5 animate-bounce rounded-full bg-blue-400"
+                    className="bg-accent h-1.5 w-1.5 animate-bounce rounded-full"
                     style={{ animationDelay: '0ms' }}
                   />
                   <div
-                    className="h-1.5 w-1.5 animate-bounce rounded-full bg-blue-400"
+                    className="bg-accent h-1.5 w-1.5 animate-bounce rounded-full"
                     style={{ animationDelay: '150ms' }}
                   />
                   <div
-                    className="h-1.5 w-1.5 animate-bounce rounded-full bg-blue-400"
+                    className="bg-accent h-1.5 w-1.5 animate-bounce rounded-full"
                     style={{ animationDelay: '300ms' }}
                   />
                 </div>
@@ -505,16 +526,18 @@ export function AIChat({ subjectId }: AIChatProps) {
           </div>
         )}
         <div ref={messagesEndRef} />
+        </div>
       </div>
 
       {/* Input Area */}
-      <div className="shrink-0 p-4 px-20 pt-2">
+      <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6">
+        <div className="mx-auto w-full max-w-3xl">
         {/* Attached File Preview */}
         {attachedFile && (
-          <div className="mb-3 flex items-center gap-3 rounded-xl border border-white/10 bg-bg-200 p-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded bg-blue-500/20">
+          <div className="bg-room-elevated mb-3 flex items-center gap-3 rounded-xl border border-white/[0.08] p-3">
+            <div className="bg-accent/15 flex h-10 w-10 items-center justify-center rounded">
               <svg
-                className="h-5 w-5 text-blue-400"
+                className="text-accent h-5 w-5"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -547,7 +570,7 @@ export function AIChat({ subjectId }: AIChatProps) {
           </div>
         )}
 
-        <div className="relative flex items-center rounded-xl border border-white/10 bg-bg-400 p-2 pl-4 transition-colors focus-within:border-accent-secondary/50">
+        <div className="bg-room-well focus-within:border-accent/50 relative flex items-center rounded-xl border border-white/[0.08] p-2 pl-4 transition-colors">
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={isLoading}
@@ -590,7 +613,7 @@ export function AIChat({ subjectId }: AIChatProps) {
               <button
                 onClick={handleSend}
                 disabled={(!inputValue.trim() && !attachedFile) || isLoading}
-                className="flex h-8 w-8 items-center justify-center rounded-lg bg-linear-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/20 transition-all hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
+                className="from-accent to-accent-dark shadow-accent/20 flex h-8 w-8 items-center justify-center rounded-lg bg-linear-to-br text-white shadow-lg transition-all hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
               >
                 {isLoading ? (
                   <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
@@ -612,6 +635,7 @@ export function AIChat({ subjectId }: AIChatProps) {
               </button>
             </div>
           </div>
+        </div>
         </div>
       </div>
     </div>

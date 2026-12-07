@@ -109,7 +109,7 @@ export function FriendsChat({ subjectId }: FriendsChatProps) {
   };
 
   return (
-    <div className="flex h-full flex-col bg-bg-400 text-white">
+    <div className="bg-room-surface flex h-full flex-col text-zinc-100">
       {/* Header */}
       {/* <div className="flex items-center justify-between border-b border-white/5 bg-bg-300 p-4">
         <div className="flex items-center gap-3">
@@ -137,22 +137,22 @@ export function FriendsChat({ subjectId }: FriendsChatProps) {
       <div className="scrollbar-hide relative flex-1 overflow-y-auto px-4 pt-4">
         {messages.length === 0 ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
-            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-white/5">
-              <svg className="h-8 w-8 text-gray-500" fill="currentColor" viewBox="0 0 20 20">
+            <div className="bg-room-elevated mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.07]">
+              <svg className="text-accent h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                 <path
-                  fillRule="evenodd"
-                  d="M18 5v8a2 2 0 01-2 2h-5l-5 4v-4H4a2 2 0 01-2-2V5a2 2 0 012-2h12a2 2 0 012 2zM7 8H5v2h2V8zm2 0h2v2H9V8zm6 0h-2v2h2V8z"
-                  clipRule="evenodd"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
                 />
               </svg>
             </div>
-            <h3 className="mb-1 text-lg font-semibold text-white">No messages yet</h3>
-            <p className="max-w-xs text-sm text-gray-400">
-              Be the first to say hello! Start the conversation by typing below. 👋
+            <h3 className="mb-1 text-base font-semibold text-white">Start the conversation</h3>
+            <p className="max-w-xs text-sm text-zinc-400">
+              Send a message below to collaborate with everyone in this room.
             </p>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="mx-auto w-full max-w-4xl space-y-4">
             <MessageList
               messages={messages}
               loading={loading}
@@ -165,8 +165,8 @@ export function FriendsChat({ subjectId }: FriendsChatProps) {
       </div>
 
       {/* Input Area */}
-      <div className="shrink-0 p-2 px-6">
-        <div className="focus-within:border-accent/50 relative flex items-center gap-2 rounded-xl border border-white/10 bg-bg-500 p-2 pl-4 transition-colors">
+      <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6">
+        <div className="focus-within:border-accent/50 bg-room-well relative mx-auto flex w-full max-w-4xl items-center gap-2 rounded-xl border border-white/[0.08] p-2 pl-4 transition-colors">
           <button className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 hover:bg-white/10 hover:text-white">
             <svg
               className="h-5 w-5"
@@ -212,7 +212,7 @@ export function FriendsChat({ subjectId }: FriendsChatProps) {
             <button
               onClick={handleSend}
               disabled={!inputValue.trim()}
-              className="bg-accent ml-1 flex h-9 w-9 items-center justify-center rounded-lg text-white shadow-lg shadow-orange-500/20 transition-all hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-50"
+              className="bg-accent hover:bg-accent-dark shadow-accent/20 ml-1 flex h-9 w-9 items-center justify-center rounded-lg text-white shadow-lg transition-all disabled:cursor-not-allowed disabled:opacity-50"
             >
               <svg
                 className="mt-0.5 -ml-0.5 h-4 w-4 rotate-45 transform"

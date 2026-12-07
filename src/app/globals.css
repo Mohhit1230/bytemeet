@@ -15,6 +15,14 @@
   --color-bg-400: #161b22;
   --color-bg-500: #10141a;
   --color-bg-600: #1f2530;
+
+  /* Deep Obsidian Dark Room Palette (crisp dark surfaces + constant #e94d37 orange accent) */
+  --color-room-canvas: #030304;
+  --color-room-sidebar: #040406;
+  --color-room-well: #060608;
+  --color-room-surface: #0d0d11;
+  --color-room-elevated: #14141b;
+  --color-room-card: #1c1c26;
 }
 
 :root {

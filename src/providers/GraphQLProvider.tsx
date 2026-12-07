@@ -115,7 +115,7 @@ export function GraphQLProvider({ children }: GraphQLProviderProps) {
       }),
       defaultOptions: {
         watchQuery: {
-          fetchPolicy: 'cache-and-network',
+          fetchPolicy: 'cache-first',
         },
       },
     });

@@ -1,24 +1,29 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import Image from 'next/image';
 import gsap from 'gsap';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/components/ui/Toast';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { authApi } from '@/lib/api';
+
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
 export function SettingsView() {
   const { user, logout, updateProfile } = useAuth();
+  const { success, error: toastError } = useToast();
 
-  // Edit mode states
   const [isEditing, setIsEditing] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
 
-  // Form states
-  const [formData, setFormData] = useState({
-    username: user?.username || '',
-    email: user?.email || '',
-    bio: user?.bio || 'Hello',
-  });
+  const [usernameDraft, setUsernameDraft] = useState<string | null>(null);
+  const [emailDraft, setEmailDraft] = useState<string | null>(null);
+  const [bioDraft, setBioDraft] = useState<string | null>(null);
+
+  const [selectedAvatarFile, setSelectedAvatarFile] = useState<File | null>(null);
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  const [removeAvatarRequested, setRemoveAvatarRequested] = useState(false);
 
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: '',
@@ -26,67 +31,124 @@ export function SettingsView() {
     confirmPassword: '',
   });
   const [passwordError, setPasswordError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const editPanelRef = useRef<HTMLFormElement>(null);
+  const viewPanelRef = useRef<HTMLDivElement>(null);
+  const passwordFormRef = useRef<HTMLFormElement>(null);
+  const passwordSummaryRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Refs for animations
-  const containerRef = useRef<HTMLDivElement>(null);
-  const profileCardRef = useRef<HTMLDivElement>(null);
-  const editFormRef = useRef<HTMLDivElement>(null);
-  const viewModeRef = useRef<HTMLDivElement>(null);
-  const cardsContainerRef = useRef<HTMLDivElement>(null);
-  const securityCardRef = useRef<HTMLDivElement>(null);
-  const dangerCardRef = useRef<HTMLDivElement>(null);
-  const accountCardRef = useRef<HTMLDivElement>(null);
+  const currentUsername = usernameDraft ?? user?.username ?? '';
+  const currentEmail = emailDraft ?? user?.email ?? '';
+  const currentBio = bioDraft ?? user?.bio ?? '';
+  const displayedAvatarUrl = removeAvatarRequested
+    ? undefined
+    : avatarPreviewUrl || user?.avatarUrl;
 
-  // Update form when user changes
   useEffect(() => {
-    if (user) {
-      setFormData({
-        username: user.username || '',
-        email: user.email || '',
-        bio: user.bio || 'Hello',
-      });
+    if (containerRef.current) {
+      gsap.fromTo(
+        containerRef.current,
+        { opacity: 0, y: 10 },
+        { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' }
+      );
     }
-  }, [user]);
+  }, []);
 
-  // Animate when toggling edit mode
+  // Revoke preview URL on change or unmount
   useEffect(() => {
-    // Use requestAnimationFrame to ensure the DOM is updated before animating
-    requestAnimationFrame(() => {
-      if (isEditing && editFormRef.current) {
-        // Animate in edit form
-        gsap.fromTo(
-          editFormRef.current,
-          { opacity: 0, y: 20, scale: 0.98 },
-          { opacity: 1, y: 0, scale: 1, duration: 0.4, ease: 'power3.out' }
-        );
-      } else if (!isEditing && viewModeRef.current) {
-        // Animate in view mode
-        gsap.fromTo(
-          viewModeRef.current,
-          { opacity: 0, y: 10 },
-          { opacity: 1, y: 0, duration: 0.3, ease: 'power3.out' }
-        );
+    return () => {
+      if (avatarPreviewUrl) {
+        URL.revokeObjectURL(avatarPreviewUrl);
       }
-    });
+    };
+  }, [avatarPreviewUrl]);
+
+  // Animate Edit Profile open / view transition
+  useEffect(() => {
+    const target = isEditing ? editPanelRef.current : viewPanelRef.current;
+    if (!target) return;
+    gsap.fromTo(
+      target,
+      { opacity: 0, y: 12, scale: 0.985 },
+      { opacity: 1, y: 0, scale: 1, duration: 0.28, ease: 'power3.out' }
+    );
   }, [isEditing]);
 
-  // Animate when toggling password change mode
+  // Animate Change Password open / summary transition
   useEffect(() => {
-    requestAnimationFrame(() => {
-      if (cardsContainerRef.current) {
-        gsap.fromTo(
-          cardsContainerRef.current,
-          { opacity: 0, y: 15 },
-          { opacity: 1, y: 0, duration: 0.4, ease: 'power3.out' }
-        );
-      }
-    });
+    const target = isChangingPassword ? passwordFormRef.current : passwordSummaryRef.current;
+    if (!target) return;
+    gsap.fromTo(
+      target,
+      { opacity: 0, y: 10, scale: 0.985 },
+      { opacity: 1, y: 0, scale: 1, duration: 0.26, ease: 'power3.out' }
+    );
   }, [isChangingPassword]);
 
+  const clearPendingAvatar = useCallback(() => {
+    setSelectedAvatarFile(null);
+    setAvatarPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setRemoveAvatarRequested(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  }, []);
+
+  const closeEditWithAnimation = useCallback(() => {
+    const finish = () => {
+      setIsEditing(false);
+      setProfileError('');
+      setUsernameDraft(null);
+      setEmailDraft(null);
+      setBioDraft(null);
+      clearPendingAvatar();
+    };
+
+    if (editPanelRef.current) {
+      gsap.to(editPanelRef.current, {
+        opacity: 0,
+        y: -8,
+        scale: 0.985,
+        duration: 0.2,
+        ease: 'power2.in',
+        onComplete: finish,
+      });
+    } else {
+      finish();
+    }
+  }, [clearPendingAvatar]);
+
+  const closePasswordWithAnimation = useCallback(() => {
+    const finish = () => {
+      setIsChangingPassword(false);
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setPasswordError('');
+    };
+
+    if (passwordFormRef.current) {
+      gsap.to(passwordFormRef.current, {
+        opacity: 0,
+        y: -8,
+        scale: 0.985,
+        duration: 0.2,
+        ease: 'power2.in',
+        onComplete: finish,
+      });
+    } else {
+      finish();
+    }
+  }, []);
+
   const formatDate = (dateString?: string) => {
-    if (!dateString) return 'January 5, 2026';
+    if (!dateString) return 'Not available';
     const date = new Date(dateString);
     return date.toLocaleDateString('en-US', {
       year: 'numeric',
@@ -95,528 +157,527 @@ export function SettingsView() {
     });
   };
 
-  const handleSaveDetails = async () => {
-    setSaving(true);
-    try {
-      await updateProfile(formData);
-      setIsEditing(false);
-    } catch (error) {
-      console.error('Failed to update profile:', error);
-    } finally {
-      setSaving(false);
-    }
-  };
+  const handleAvatarFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
-  const handleCancelEdit = () => {
-    setIsEditing(false);
-    setFormData({
-      username: user?.username || '',
-      email: user?.email || '',
-      bio: user?.bio || 'Hello',
+    if (!file.type.startsWith('image/')) {
+      setProfileError('Please select a valid image file (PNG, JPG, WEBP, GIF).');
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > MAX_AVATAR_BYTES) {
+      setProfileError('Profile photo must be 5 MB or smaller.');
+      e.target.value = '';
+      return;
+    }
+
+    setProfileError('');
+    setRemoveAvatarRequested(false);
+    setSelectedAvatarFile(file);
+    setAvatarPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
     });
   };
 
-  const handleChangePassword = async () => {
+  const handleSaveDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileError('');
+
+    if (!currentUsername.trim() || !currentEmail.trim()) {
+      setProfileError('Username and email address are required.');
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      let nextAvatarUrl: string | undefined;
+
+      if (selectedAvatarFile) {
+        const uploadRes = await authApi.updateProfile({ avatar: selectedAvatarFile });
+        nextAvatarUrl = uploadRes?.data?.avatarUrl;
+      } else if (removeAvatarRequested) {
+        nextAvatarUrl = '';
+      }
+
+      await updateProfile({
+        username: currentUsername.trim(),
+        email: currentEmail.trim(),
+        bio: currentBio.trim(),
+        ...(nextAvatarUrl !== undefined ? { avatarUrl: nextAvatarUrl } : {}),
+      });
+
+      success('Profile updated', 'Your account details have been saved');
+      closeEditWithAnimation();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update profile';
+      setProfileError(msg);
+      toastError('Update failed', msg);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
     setPasswordError('');
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      setPasswordError('Passwords do not match');
+
+    if (!passwordForm.currentPassword) {
+      setPasswordError('Please enter your current password.');
       return;
     }
     if (passwordForm.newPassword.length < 6) {
-      setPasswordError('Password must be at least 6 characters');
+      setPasswordError('New password must be at least 6 characters.');
       return;
     }
-    setSaving(true);
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setPasswordError('New passwords do not match.');
+      return;
+    }
+
+    setSavingPassword(true);
     try {
-      // Simulate API call
-      setTimeout(() => {
-        setIsChangingPassword(false);
-        setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-        setSaving(false);
-      }, 1000);
-    } catch {
-      setPasswordError('Failed to change password');
-      setSaving(false);
+      await updateProfile({
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+      });
+      success('Password updated', 'Your password has been changed');
+      closePasswordWithAnimation();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update password';
+      setPasswordError(msg);
+    } finally {
+      setSavingPassword(false);
     }
   };
 
   return (
-    <div
-      ref={containerRef}
-      className="mx-auto w-full max-w-4xl font-sans text-white overflow-y-auto scrollbar-hide"
-      style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-    >
-      {/* Profile Card - Top */}
-      <div className="relative mb-6 overflow-hidden rounded-3xl bg-linear-to-r from-[#3d2b2b] via-[#2a2a35] to-[#1c2237] p-8 scrollbar-hide">
-        <div className="flex flex-col items-start gap-6 md:flex-row">
-          {/* Avatar */}
-          <div className="group relative shrink-0">
-            <div className="flex h-32 w-32 items-center justify-center overflow-hidden rounded-full border-4 border-white/5 bg-gray-300">
-              {user?.avatarUrl ? (
-                <Image src={user.avatarUrl} alt={user.username} fill className="object-cover rounded-full" />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-[#d1d5db]">
-                  <UserAvatar
-                    username={user?.username || 'User'}
-                    className="h-full w-full rounded-none text-2xl"
-                  />
-                </div>
-              )}
-            </div>
-            {isEditing && (
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 opacity-0 transition-opacity group-hover:opacity-100"
-              >
-                <svg
-                  className="h-8 w-8 text-white"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"
-                  />
-                </svg>
-              </button>
-            )}
-            <input type="file" ref={fileInputRef} className="hidden" accept="image/*" />
-          </div>
+    <div ref={containerRef} className="mx-auto w-full max-w-5xl space-y-6 pb-8 text-zinc-100">
+      {/* Page Title Bar */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold tracking-[0.14em] text-zinc-500 uppercase">
+            Account Settings
+          </p>
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            Profile & Security
+          </h1>
+          <p className="mt-1 text-sm text-zinc-400">
+            Manage your profile identity, photo, password, and active session.
+          </p>
+        </div>
 
-          {/* User Info & Edit Form */}
-          <div className="w-full flex-1 pt-2 scrollbar-hide">
-            {isEditing ? (
-              /* EDITING MODE - Show inputs for ALL fields */
-              <div ref={editFormRef} className="space-y-4">
-                <div className="grid gap-4 md:grid-cols-2">
-                  {/* Username */}
-                  <div>
-                    <label className="text-accent mb-1.5 block text-xs font-semibold uppercase tracking-wider">
-                      Username
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.username}
-                      onChange={(e) =>
-                        setFormData((prev) => ({ ...prev, username: e.target.value }))
-                      }
-                      className="focus:border-accent/30 w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white focus:outline-none"
-                    />
-                  </div>
-
-                  {/* Email */}
-                  <div>
-                    <label className="text-accent mb-1.5 block text-xs font-semibold uppercase tracking-wider">
-                      Email Address
-                    </label>
-                    <input
-                      type="email"
-                      value={formData.email}
-                      onChange={(e) =>
-                        setFormData((prev) => ({ ...prev, email: e.target.value }))
-                      }
-                      className="focus:border-accent/30 w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Bio */}
-                <div>
-                  <label className="text-accent mb-1.5 block text-xs font-semibold uppercase tracking-wider">
-                    Bio
-                  </label>
-                  <textarea
-                    value={formData.bio}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, bio: e.target.value }))}
-                    rows={3}
-                    className="focus:border-accent/30 w-full resize-none rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-white focus:outline-none"
-                    placeholder="Write something about yourself..."
-                  />
-                </div>
-
-                {/* Action Buttons */}
-                <div className="flex gap-3 pt-2">
-                  <button
-                    onClick={handleSaveDetails}
-                    disabled={saving}
-                    className="bg-accent hover:bg-accent-dark rounded-xl px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-accent/20 transition-all hover:shadow-accent/30"
-                  >
-                    {saving ? 'Saving...' : 'Save Changes'}
-                  </button>
-                  <button
-                    onClick={handleCancelEdit}
-                    className="hover:bg-white/20 rounded-xl border border-white/10 bg-white/10 px-6 py-2.5 text-sm font-medium text-white transition-colors hover:text-white"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              /* VIEW MODE - Show info with Edit button */
-              <div ref={viewModeRef}>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h1 className="mb-1 text-3xl font-bold text-emerald-500">
-                      {user?.username || 'Username'}
-                    </h1>
-                    <p className="mb-4 text-sm text-[#bdcffd]">
-                      {user?.email || 'email@example.com'}
-                    </p>
-                    <p className="max-w-xl text-sm text-[#bdcffd]">{user?.bio || 'Hello'}</p>
-                  </div>
-                  <button
-                    onClick={() => setIsEditing(true)}
-                    className="bg-accent hover:bg-accent-dark/90 rounded-xl px-6 py-2.5 text-sm font-semibold text-white transition-all"
-                  >
-                    Edit Details
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+        <div className="rounded-xl border border-white/[0.08] bg-[#0d111a] px-4 py-2.5">
+          <p className="text-[11px] font-medium text-zinc-500">Member Since</p>
+          <p className="mt-0.5 text-xs font-semibold text-zinc-200">
+            {formatDate(user?.createdAt)}
+          </p>
         </div>
       </div>
 
-      {/* Cards Layout - Changes based on password edit mode */}
-      <div ref={cardsContainerRef}>
-        {isChangingPassword ? (
-          /* PASSWORD CHANGE MODE: Account + Danger on left, Security on right */
-          <div className="mb-6 flex flex-col gap-6 md:flex-row scrollbar-hide">
-            {/* Left Column: Account + Danger Zone stacked */}
-            <div className="flex flex-col gap-6 md:w-1/2">
-              {/* ACCOUNT Card */}
-              <div
-                ref={accountCardRef}
-                className="flex flex-col rounded-3xl border border-white/5 bg-bg-400 p-6"
-              >
-                <div className="mb-6 flex items-center gap-2">
-                  <svg
-                    className="text-accent h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                    <circle cx="12" cy="7" r="4"></circle>
-                  </svg>
-                  <span className="text-accent text-xs font-bold uppercase tracking-widest">ACCOUNT</span>
+      {/* Profile Overview / Edit Card */}
+      <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0d111a]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] bg-[#090c14] px-6 py-4">
+          <div>
+            <h2 className="text-sm font-bold text-white">Profile Information</h2>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              How your photo, name, and bio appear to members across study rooms.
+            </p>
+          </div>
+          {!isEditing && (
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              className="bg-accent hover:bg-accent-dark rounded-xl px-4 py-2 text-xs font-semibold text-white transition-colors"
+            >
+              Edit Profile
+            </button>
+          )}
+        </div>
+
+        {isEditing ? (
+          <form ref={editPanelRef} onSubmit={handleSaveDetails}>
+            <div className="space-y-5 p-6">
+              {profileError && (
+                <div className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-2.5 text-xs font-medium text-red-300">
+                  {profileError}
                 </div>
+              )}
 
-                <div className="flex-1 space-y-6">
-                  <div>
-                    <p className="mb-1 text-xs text-gray-500">Email Address</p>
-                    <p className="text-base font-medium text-white">
-                      {user?.email || 'email@example.com'}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="mb-1 text-xs text-gray-500">Member Since</p>
-                    <p className="text-base font-medium text-white">{formatDate(user?.createdAt)}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* DANGER ZONE Card */}
-              <div
-                ref={dangerCardRef}
-                className="flex-1 rounded-3xl border border-[#3f1818] bg-[#1c1111] p-6"
-              >
-                <div className="mb-4 flex items-center gap-2">
-                  <svg
-                    className="text-accent h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-                    <line x1="12" y1="9" x2="12" y2="13"></line>
-                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                  </svg>
-                  <span className="text-accent text-xs font-bold uppercase tracking-widest">
-                    DANGER ZONE
-                  </span>
-                </div>
-
-                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                  <div>
-                    <p className="text-base font-semibold text-white">Sign out of your account</p>
-                    <p className="mt-1 text-sm text-gray-500">
-                      You&apos;ll need to sign in again to access your account.
-                    </p>
-                  </div>
+              <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
+                {/* Interactive Avatar Picker */}
+                <div className="flex shrink-0 flex-col items-center gap-2.5 sm:items-start">
                   <button
-                    onClick={logout}
-                    className="text-white group flex items-center gap-2 whitespace-nowrap rounded-xl border border-[#4a1a1a] bg-[#c02020] px-6 py-2.5 text-sm font-medium transition-colors hover:bg-red-600"
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={savingProfile}
+                    className="group relative h-24 w-24 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#06080d] transition-colors hover:border-white/[0.25]"
+                    title="Change profile photo"
                   >
-                    <svg
-                      className="h-4 w-4 text-white"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-                      <polyline points="16 17 21 12 16 7"></polyline>
-                      <line x1="21" y1="12" x2="9" y2="12"></line>
-                    </svg>
-                    Sign Out
+                    {avatarPreviewUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={avatarPreviewUrl}
+                        alt="Selected profile preview"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : displayedAvatarUrl ? (
+                      <Image
+                        src={displayedAvatarUrl}
+                        alt={user?.username || 'User avatar'}
+                        fill
+                        className="object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center">
+                        <UserAvatar username={user?.username || 'U'} size="lg" />
+                      </div>
+                    )}
+
+                    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/65 opacity-0 transition-opacity group-hover:opacity-100">
+                      <svg
+                        className="h-5 w-5 text-white"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
+                        />
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"
+                        />
+                      </svg>
+                      <span className="text-[10px] font-semibold text-white">Change</span>
+                    </span>
                   </button>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAvatarFileSelect}
+                    className="hidden"
+                  />
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={savingProfile}
+                      className="rounded-lg border border-white/[0.08] bg-[#0f1420] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition-colors hover:border-white/[0.16] hover:bg-[#161c2c]"
+                    >
+                      Upload Photo
+                    </button>
+                    {displayedAvatarUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedAvatarFile(null);
+                          setAvatarPreviewUrl((prev) => {
+                            if (prev) URL.revokeObjectURL(prev);
+                            return null;
+                          });
+                          setRemoveAvatarRequested(true);
+                          if (fileInputRef.current) fileInputRef.current.value = '';
+                        }}
+                        disabled={savingProfile}
+                        className="rounded-lg px-2 py-1 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-500/10"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid flex-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="settings-username" className="mb-1.5 block text-xs font-semibold text-zinc-200">
+                      Username <span className="text-accent">*</span>
+                    </label>
+                    <input
+                      id="settings-username"
+                      type="text"
+                      value={currentUsername}
+                      onChange={(e) => setUsernameDraft(e.target.value)}
+                      disabled={savingProfile}
+                      className="focus:border-accent/60 focus:ring-accent/15 w-full rounded-xl border border-white/[0.08] bg-[#06080d] px-3.5 py-2.5 text-sm text-white placeholder-zinc-600 transition-colors outline-none focus:ring-2"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="settings-email" className="mb-1.5 block text-xs font-semibold text-zinc-200">
+                      Email Address <span className="text-accent">*</span>
+                    </label>
+                    <input
+                      id="settings-email"
+                      type="email"
+                      value={currentEmail}
+                      onChange={(e) => setEmailDraft(e.target.value)}
+                      disabled={savingProfile}
+                      className="focus:border-accent/60 focus:ring-accent/15 w-full rounded-xl border border-white/[0.08] bg-[#06080d] px-3.5 py-2.5 text-sm text-white placeholder-zinc-600 transition-colors outline-none focus:ring-2"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label htmlFor="settings-bio" className="mb-1.5 block text-xs font-semibold text-zinc-200">
+                      Bio
+                    </label>
+                    <textarea
+                      id="settings-bio"
+                      rows={3}
+                      value={currentBio}
+                      onChange={(e) => setBioDraft(e.target.value)}
+                      disabled={savingProfile}
+                      placeholder="Write a short note about what you are studying..."
+                      className="focus:border-accent/60 focus:ring-accent/15 w-full resize-none rounded-xl border border-white/[0.08] bg-[#06080d] px-3.5 py-2.5 text-sm leading-relaxed text-white placeholder-zinc-600 transition-colors outline-none focus:ring-2"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Right Column: SECURITY Card - Expanded */}
-            <div
-              ref={securityCardRef}
-              className="flex flex-col rounded-3xl border border-white/5 bg-bg-400 p-6 md:w-1/2"
-            >
-              <div className="mb-6 flex items-center gap-2">
-                <svg
-                  className="h-4 w-4 text-emerald-400"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                </svg>
-                <span className="text-xs font-bold uppercase tracking-widest text-emerald-500">
-                  SECURITY
+            <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.07] bg-[#090c14] px-6 py-4">
+              <button
+                type="button"
+                onClick={closeEditWithAnimation}
+                disabled={savingProfile}
+                className="rounded-xl border border-white/[0.08] bg-[#0f1420] px-4 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-white/[0.16] hover:bg-[#161c2c] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="bg-accent hover:bg-accent-dark rounded-xl px-5 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-50"
+              >
+                {savingProfile ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div ref={viewPanelRef} className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center">
+            <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#06080d]">
+              {user?.avatarUrl ? (
+                <Image
+                  src={user.avatarUrl}
+                  alt={user.username || 'User avatar'}
+                  fill
+                  className="object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center">
+                  <UserAvatar username={user?.username || 'U'} size="lg" />
+                </div>
+              )}
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h3 className="text-xl font-bold text-white">{user?.username || 'Username'}</h3>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  Active
                 </span>
               </div>
+              <p className="mt-0.5 text-sm text-zinc-400">{user?.email || 'No email available'}</p>
+              <p className="mt-2.5 max-w-2xl text-xs leading-relaxed text-zinc-300">
+                {user?.bio || 'No bio added yet. Click Edit Profile to introduce yourself.'}
+              </p>
+            </div>
+          </div>
+        )}
+      </section>
 
-              <div className="flex-1 space-y-4">
+      {/* Account Summary & Password Grid */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Account Details */}
+        <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0d111a] lg:col-span-5">
+          <div className="border-b border-white/[0.07] bg-[#090c14] px-6 py-4">
+            <h2 className="text-sm font-bold text-white">Account Details</h2>
+            <p className="mt-0.5 text-xs text-zinc-400">Your registered identity and status.</p>
+          </div>
+
+          <div className="p-6">
+            <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#06080d]">
+              <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                <span className="text-xs text-zinc-500">Username</span>
+                <span className="truncate text-xs font-semibold text-zinc-200">
+                  {user?.username || '—'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                <span className="text-xs text-zinc-500">Email</span>
+                <span className="truncate text-xs font-semibold text-zinc-200">
+                  {user?.email || '—'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                <span className="text-xs text-zinc-500">Joined</span>
+                <span className="text-xs font-semibold text-zinc-200">
+                  {formatDate(user?.createdAt)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Security / Password Card */}
+        <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0d111a] lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] bg-[#090c14] px-6 py-4">
+            <div>
+              <h2 className="text-sm font-bold text-white">Password & Security</h2>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Keep your account secure with a strong password.
+              </p>
+            </div>
+            {!isChangingPassword && (
+              <button
+                type="button"
+                onClick={() => setIsChangingPassword(true)}
+                className="rounded-xl border border-white/[0.09] bg-[#0f1420] px-3.5 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-white/[0.18] hover:bg-[#161c2c] hover:text-white"
+              >
+                Change Password
+              </button>
+            )}
+          </div>
+
+          {isChangingPassword ? (
+            <form ref={passwordFormRef} onSubmit={handleChangePassword}>
+              <div className="space-y-4 p-6">
                 {passwordError && (
-                  <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3">
-                    <p className="text-sm text-red-400">{passwordError}</p>
+                  <div className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-2.5 text-xs font-medium text-red-300">
+                    {passwordError}
                   </div>
                 )}
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white">
+                  <label htmlFor="current-password" className="mb-1.5 block text-xs font-semibold text-zinc-200">
                     Current Password
                   </label>
                   <input
+                    id="current-password"
                     type="password"
                     value={passwordForm.currentPassword}
                     onChange={(e) =>
                       setPasswordForm((prev) => ({ ...prev, currentPassword: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-white/10 bg-bg-200 px-4 py-3 text-white focus:border-emerald-500/30 focus:outline-none"
+                    disabled={savingPassword}
                     placeholder="Enter current password"
+                    className="focus:border-accent/60 focus:ring-accent/15 w-full rounded-xl border border-white/[0.08] bg-[#06080d] px-3.5 py-2.5 text-sm text-white placeholder-zinc-600 transition-colors outline-none focus:ring-2"
                   />
                 </div>
 
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white">
-                    New Password
-                  </label>
-                  <input
-                    type="password"
-                    value={passwordForm.newPassword}
-                    onChange={(e) =>
-                      setPasswordForm((prev) => ({ ...prev, newPassword: e.target.value }))
-                    }
-                    className="w-full rounded-xl border border-white/10 bg-bg-200 px-4 py-3 text-white focus:border-emerald-500/30 focus:outline-none"
-                    placeholder="Enter new password"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white">
-                    Confirm New Password
-                  </label>
-                  <input
-                    type="password"
-                    value={passwordForm.confirmPassword}
-                    onChange={(e) =>
-                      setPasswordForm((prev) => ({ ...prev, confirmPassword: e.target.value }))
-                    }
-                    className="w-full rounded-xl border border-white/10 bg-bg-200 px-4 py-3 text-white focus:border-emerald-500/30 focus:outline-none"
-                    placeholder="Confirm new password"
-                  />
-                </div>
-
-                <div className="flex gap-3 pt-4">
-                  <button
-                    onClick={handleChangePassword}
-                    disabled={saving}
-                    className="flex-1 rounded-xl bg-emerald-600/90 px-6 py-3 font-semibold text-white shadow-lg shadow-emerald-500/5 transition-all hover:bg-emerald-700/90 hover:shadow-emerald-500/10"
-                  >
-                    {saving ? 'Updating...' : 'Update Password'}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setIsChangingPassword(false);
-                      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-                      setPasswordError('');
-                    }}
-                    className="rounded-xl border border-white/10 bg-white/10 px-6 py-3 font-medium text-white transition-colors hover:bg-emerald-500/20 hover:text-emerald-400"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* NORMAL MODE: Account and Security side by side, Danger Zone below */
-          <>
-            <div className="mb-6 grid grid-cols-1 gap-6 md:grid-cols-2">
-              {/* ACCOUNT Card */}
-              <div
-                ref={accountCardRef}
-                className="flex flex-col rounded-3xl border border-white/5 bg-bg-400 p-6"
-              >
-                <div className="mb-6 flex items-center gap-2">
-                  <svg
-                    className="text-accent h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                    <circle cx="12" cy="7" r="4"></circle>
-                  </svg>
-                  <span className="text-accent text-xs font-bold uppercase tracking-widest">ACCOUNT</span>
-                </div>
-
-                <div className="flex-1 space-y-6">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <p className="mb-1 text-xs text-gray-500">Email Address</p>
-                    <p className="text-base font-medium text-white">
-                      {user?.email || 'email@example.com'}
-                    </p>
+                    <label htmlFor="new-password" className="mb-1.5 block text-xs font-semibold text-zinc-200">
+                      New Password
+                    </label>
+                    <input
+                      id="new-password"
+                      type="password"
+                      value={passwordForm.newPassword}
+                      onChange={(e) =>
+                        setPasswordForm((prev) => ({ ...prev, newPassword: e.target.value }))
+                      }
+                      disabled={savingPassword}
+                      placeholder="At least 6 characters"
+                      className="focus:border-accent/60 focus:ring-accent/15 w-full rounded-xl border border-white/[0.08] bg-[#06080d] px-3.5 py-2.5 text-sm text-white placeholder-zinc-600 transition-colors outline-none focus:ring-2"
+                    />
                   </div>
 
                   <div>
-                    <p className="mb-1 text-xs text-gray-500">Member Since</p>
-                    <p className="text-base font-medium text-white">{formatDate(user?.createdAt)}</p>
+                    <label htmlFor="confirm-password" className="mb-1.5 block text-xs font-semibold text-zinc-200">
+                      Confirm Password
+                    </label>
+                    <input
+                      id="confirm-password"
+                      type="password"
+                      value={passwordForm.confirmPassword}
+                      onChange={(e) =>
+                        setPasswordForm((prev) => ({ ...prev, confirmPassword: e.target.value }))
+                      }
+                      disabled={savingPassword}
+                      placeholder="Re-enter new password"
+                      className="focus:border-accent/60 focus:ring-accent/15 w-full rounded-xl border border-white/[0.08] bg-[#06080d] px-3.5 py-2.5 text-sm text-white placeholder-zinc-600 transition-colors outline-none focus:ring-2"
+                    />
                   </div>
                 </div>
               </div>
 
-              {/* SECURITY Card */}
-              <div
-                ref={securityCardRef}
-                className="flex flex-col rounded-3xl border border-white/5 bg-bg-400 p-6"
-              >
-                <div className="mb-6 flex items-center gap-2">
-                  <svg
-                    className="h-4 w-4 text-emerald-400"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                  </svg>
-                  <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">
-                    SECURITY
-                  </span>
-                </div>
-
-                <div className="flex-1 space-y-6">
-                  <div>
-                    <p className="mb-1 text-xs text-gray-500">Password</p>
-                    <p className="pt-1 text-base font-medium leading-none tracking-widest text-white">
-                      •••••••••••
-                    </p>
-                  </div>
-
-                  <button
-                    onClick={() => setIsChangingPassword(true)}
-                    className="w-full rounded-xl border border-emerald-500/30 bg-emerald-500/10 py-3.5 text-sm font-semibold text-emerald-400 transition-all hover:bg-emerald-500/50 hover:text-white"
-                  >
-                    Change Password
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* DANGER ZONE Card - Full width below */}
-            <div
-              ref={dangerCardRef}
-              className="mb-10 rounded-3xl border border-[#3f1818] bg-[#1c1111] p-6"
-            >
-              <div className="mb-4 flex items-center gap-2">
-                <svg
-                  className="text-accent h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-                  <line x1="12" y1="9" x2="12" y2="13"></line>
-                  <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                </svg>
-                <span className="text-accent text-xs font-bold uppercase tracking-widest">
-                  DANGER ZONE
-                </span>
-              </div>
-
-              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                <div>
-                  <p className="text-base font-semibold text-white">Sign out of your account</p>
-                  <p className="mt-1 text-sm text-gray-500">
-                    You&apos;ll need to sign in again to access your account.
-                  </p>
-                </div>
+              <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.07] bg-[#090c14] px-6 py-4">
                 <button
-                  onClick={logout}
-                  className="text-white group flex items-center gap-2 whitespace-nowrap rounded-xl border border-[#4a1a1a] bg-[#c02020] px-6 py-2.5 text-sm font-medium transition-colors hover:bg-red-600"
+                  type="button"
+                  onClick={closePasswordWithAnimation}
+                  disabled={savingPassword}
+                  className="rounded-xl border border-white/[0.08] bg-[#0f1420] px-4 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-white/[0.16] hover:bg-[#161c2c] disabled:opacity-50"
                 >
-                  <svg
-                    className="h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-                    <polyline points="16 17 21 12 16 7"></polyline>
-                    <line x1="21" y1="12" x2="9" y2="12"></line>
-                  </svg>
-                  Sign Out
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPassword}
+                  className="bg-accent hover:bg-accent-dark rounded-xl px-5 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-50"
+                >
+                  {savingPassword ? 'Updating...' : 'Update Password'}
                 </button>
               </div>
+            </form>
+          ) : (
+            <div ref={passwordSummaryRef} className="p-6">
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-white/[0.08] bg-[#06080d] px-4 py-4">
+                <div>
+                  <p className="text-xs font-semibold text-zinc-200">Account Password</p>
+                  <p className="mt-1 tracking-[0.22em] text-zinc-500">••••••••••••</p>
+                </div>
+                <span className="rounded-lg border border-white/[0.08] bg-[#0f1420] px-2.5 py-1 text-[11px] font-medium text-zinc-400">
+                  Protected
+                </span>
+              </div>
             </div>
-          </>
-        )}
+          )}
+        </section>
       </div>
+
+      {/* Session / Sign Out Card */}
+      <section className="overflow-hidden rounded-2xl border border-red-500/25 bg-[#0d111a]">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+          <div>
+            <h2 className="text-sm font-bold text-red-400">Sign Out</h2>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              End your current session on this browser. You can sign back in anytime.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={logout}
+            className="inline-flex items-center gap-2 rounded-xl border border-red-500/35 bg-red-500/12 px-4 py-2.5 text-xs font-semibold text-red-300 transition-colors hover:bg-red-500 hover:text-white"
+          >
+            <svg
+              className="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
-

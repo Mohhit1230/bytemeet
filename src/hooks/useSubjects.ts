@@ -14,6 +14,9 @@ import {
   getDashboardSubjectsCache,
   setDashboardSubjectsCache,
   clearDashboardSubjectsCache,
+  getRoomCache,
+  setRoomCache,
+  removeRoomCache,
 } from '@/lib/roomSessionCache';
 import {
   GET_MY_SUBJECTS,
@@ -149,6 +152,7 @@ export function useSubjects() {
         refetchQueries: [{ query: GET_SUBJECT, variables: { id } }],
       });
       clearDashboardSubjectsCache(userId || undefined);
+      removeRoomCache(id, 'subject');
       return data?.updateSubject;
     },
     [updateMutation, userId]
@@ -162,6 +166,7 @@ export function useSubjects() {
         refetchQueries: [{ query: GET_MY_SUBJECTS }],
       });
       clearDashboardSubjectsCache(userId || undefined);
+      removeRoomCache(id, 'subject');
     },
     [deleteMutation, userId]
   );
@@ -185,6 +190,7 @@ export function useSubjects() {
       const { data } = await regenerateMutation({
         variables: { subjectId },
       });
+      removeRoomCache(subjectId, 'subject');
       return data?.regenerateInviteCode;
     },
     [regenerateMutation]
@@ -197,6 +203,8 @@ export function useSubjects() {
         variables: { subjectId, userId },
         refetchQueries: [{ query: GET_SUBJECT, variables: { id: subjectId } }],
       });
+      removeRoomCache(subjectId, 'subject');
+      removeRoomCache(subjectId, 'pending_requests');
     },
     [approveMutation]
   );
@@ -208,6 +216,8 @@ export function useSubjects() {
         variables: { subjectId, userId },
         refetchQueries: [{ query: GET_SUBJECT, variables: { id: subjectId } }],
       });
+      removeRoomCache(subjectId, 'subject');
+      removeRoomCache(subjectId, 'pending_requests');
     },
     [rejectMutation]
   );
@@ -219,18 +229,32 @@ export function useSubjects() {
         variables: { subjectId, userId },
         refetchQueries: [{ query: GET_SUBJECT, variables: { id: subjectId } }],
       });
+      removeRoomCache(subjectId, 'subject');
     },
     [removeMutation]
   );
 
-  // Get single subject
+  // Get single subject (served from sessionStorage after first load)
   const getSubject = useCallback(
     async (id: string) => {
+      const cached = getRoomCache<any>(id, 'subject');
+      if (cached) {
+        client.writeQuery({
+          query: GET_SUBJECT,
+          variables: { id },
+          data: { subject: cached },
+        });
+        return cached;
+      }
+
       const { data } = await client.query<any>({
         query: GET_SUBJECT,
         variables: { id },
         fetchPolicy: 'network-only',
       });
+      if (data?.subject) {
+        setRoomCache(id, 'subject', data.subject);
+      }
       return data?.subject;
     },
     [client]

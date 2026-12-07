@@ -2,32 +2,53 @@
 
 import { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import Preloader from '@/components/preloader/preloader';
+import { WorkspaceLoader } from '@/components/ui/WorkspaceLoader';
+import { useAuth } from '@/hooks/useAuth';
 import { hasVisitedOtherRoute } from '@/lib/navigationState';
+import { getSessionUserCache } from '@/lib/roomSessionCache';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export default function LandingPage() {
+  const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const heroRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLParagraphElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
   const [preloaderState, setPreloaderState] = useState<'pending' | 'show' | 'hide'>('pending');
+  const [hasTokenHint, setHasTokenHint] = useState(false);
   const hasCheckedPreloaderRef = useRef(false);
 
   useIsomorphicLayoutEffect(() => {
     if (hasCheckedPreloaderRef.current) return;
     hasCheckedPreloaderRef.current = true;
 
-    setPreloaderState(hasVisitedOtherRoute() ? 'hide' : 'show');
+    const storedToken = Boolean(localStorage.getItem('authToken'));
+    setHasTokenHint(storedToken);
+    setPreloaderState(storedToken || hasVisitedOtherRoute() ? 'hide' : 'show');
   }, []);
+
+  const isVerifiedAuthenticated = Boolean(
+    !authLoading && user && getSessionUserCache()
+  );
+
+  useEffect(() => {
+    if (isVerifiedAuthenticated) {
+      router.replace('/dashboard');
+    }
+  }, [isVerifiedAuthenticated, router]);
 
   const handlePreloaderComplete = useCallback(() => {
     setPreloaderState('hide');
   }, []);
 
   useEffect(() => {
+    if (authLoading || isVerifiedAuthenticated) return;
+
     const ctx = gsap.context(() => {
       const tl = gsap.timeline();
 
@@ -60,15 +81,29 @@ export default function LandingPage() {
     }, heroRef);
 
     return () => ctx.revert();
-  }, []);
+  }, [authLoading, isVerifiedAuthenticated]);
 
+  if ((authLoading && hasTokenHint) || isVerifiedAuthenticated) {
+    return (
+      <WorkspaceLoader
+        title={isVerifiedAuthenticated ? 'Opening dashboard' : 'Checking session'}
+        subtitle={
+          isVerifiedAuthenticated
+            ? 'Redirecting to your workspace...'
+            : 'Verifying your authentication...'
+        }
+      />
+    );
+  }
 
   return (
     <>
-      {preloaderState === 'pending' && (
+      {(preloaderState === 'pending' || authLoading) && (
         <div className="fixed inset-0 z-[100] bg-black" aria-hidden="true" />
       )}
-      {preloaderState === 'show' && <Preloader onComplete={handlePreloaderComplete} />}
+      {!authLoading && preloaderState === 'show' && (
+        <Preloader onComplete={handlePreloaderComplete} />
+      )}
       <div className="selection:bg-accent min-h-screen bg-black text-white selection:text-white">
         {/* Navigation */}
         <nav className="fixed top-0 right-0 left-0 z-50 flex items-center justify-between px-6 py-5 md:px-12">

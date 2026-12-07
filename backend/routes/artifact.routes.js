@@ -104,6 +104,51 @@ router.get('/subject/:subjectId/stats', authenticate, async (req, res) => {
 });
 
 // =============================================================================
+// GET CLOUDINARY UPLOAD SIGNATURE
+// =============================================================================
+
+/**
+ * @route   GET /api/artifacts/upload-signature
+ * @desc    Generate signed params for direct browser upload to Cloudinary
+ * @access  Private
+ */
+router.get('/upload-signature', authenticate, (req, res) => {
+  try {
+    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+    const apiKey = process.env.CLOUDINARY_API_KEY;
+    const apiSecret = process.env.CLOUDINARY_API_SECRET;
+
+    if (!cloudName || !apiKey || !apiSecret) {
+      return res.status(500).json({
+        success: false,
+        message: 'Cloudinary credentials not configured',
+      });
+    }
+
+    const timestamp = Math.round(Date.now() / 1000);
+    const folder = 'bytemeet/artifacts';
+    const signature = cloudinary.utils.api_sign_request({ timestamp, folder }, apiSecret);
+
+    res.json({
+      success: true,
+      data: {
+        signature,
+        timestamp,
+        folder,
+        cloudName,
+        apiKey,
+      },
+    });
+  } catch (error) {
+    console.error('Upload signature error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to generate upload signature',
+    });
+  }
+});
+
+// =============================================================================
 // GET SINGLE ARTIFACT
 // =============================================================================
 

@@ -1,12 +1,12 @@
 /**
  * Invite Modal Component
  *
- * Google Meet style modal for sharing invite link
+ * Clean dark modal for sharing room invite code and join link
  */
 
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import gsap from 'gsap';
 
 interface InviteModalProps {
@@ -17,58 +17,72 @@ interface InviteModalProps {
 }
 
 export function InviteModal({ isOpen, onClose, inviteCode, subjectName }: InviteModalProps) {
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedTarget, setCopiedTarget] = useState<'code' | 'link' | null>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const inviteLink = typeof window !== 'undefined' ? `${window.location.origin}/join/${inviteCode}` : '';
+  const inviteLink =
+    typeof window !== 'undefined' && inviteCode
+      ? `${window.location.origin}/join/${inviteCode}`
+      : '';
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen && overlayRef.current && modalRef.current) {
-      gsap.fromTo(overlayRef.current, { opacity: 0 }, { opacity: 1, duration: 0.3 });
+      gsap.fromTo(
+        overlayRef.current,
+        { opacity: 0 },
+        { opacity: 1, duration: 0.25, ease: 'power2.out' }
+      );
       gsap.fromTo(
         modalRef.current,
-        { scale: 0.9, opacity: 0, y: 20 },
-        { scale: 1, opacity: 1, y: 0, duration: 0.4, ease: 'back.out(1.2)' }
+        { scale: 0.95, opacity: 0, y: 14 },
+        { scale: 1, opacity: 1, y: 0, duration: 0.3, ease: 'power3.out' }
       );
     }
   }, [isOpen]);
 
-  // Reset state when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      setCopiedLink(false);
-      setCopiedCode(false);
-    }
-  }, [isOpen]);
-
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     if (overlayRef.current && modalRef.current) {
-      gsap.to(modalRef.current, { scale: 0.9, opacity: 0, y: 20, duration: 0.3 });
-      gsap.to(overlayRef.current, { opacity: 0, duration: 0.2, onComplete: onClose });
+      gsap.to(modalRef.current, { scale: 0.95, opacity: 0, y: 10, duration: 0.2 });
+      gsap.to(overlayRef.current, {
+        opacity: 0,
+        duration: 0.15,
+        onComplete: () => {
+          setCopiedTarget(null);
+          onClose();
+        },
+      });
     } else {
+      setCopiedTarget(null);
       onClose();
     }
-  };
+  }, [onClose]);
 
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(inviteLink);
-      setCopiedLink(true);
-      setCopiedCode(false);
-      setTimeout(() => setCopiedLink(false), 3000);
-    } catch (err) {
-      console.error('Copy failed:', err);
-    }
-  };
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, handleClose]);
 
-  const copyCode = async () => {
+  const handleCopy = async (target: 'code' | 'link', text: string) => {
+    if (!text) return;
     try {
-      await navigator.clipboard.writeText(inviteCode);
-      setCopiedCode(true);
-      setCopiedLink(false);
-      setTimeout(() => setCopiedCode(false), 3000);
+      await navigator.clipboard.writeText(text);
+      setCopiedTarget(target);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedTarget(null), 2500);
     } catch (err) {
       console.error('Copy failed:', err);
     }
@@ -77,133 +91,181 @@ export function InviteModal({ isOpen, onClose, inviteCode, subjectName }: Invite
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="invite-modal-title"
+    >
       {/* Backdrop */}
       <div
         ref={overlayRef}
-        className="absolute inset-0 bg-black/70 backdrop-blur-md"
+        className="absolute inset-0 bg-black/75 backdrop-blur-md"
         onClick={handleClose}
       />
 
-      {/* Modal */}
+      {/* Modal Frame */}
       <div
         ref={modalRef}
-        className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-white/10 bg-bg-200 shadow-2xl shadow-black/50"
+        className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-white/1 bg-[#0e111a] shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
+        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/5 p-5">
-          <h2 className="text-lg font-semibold text-white">Share Invite</h2>
+        <div className="flex items-start justify-between gap-4 border-b border-white/7 bg-[#0a0d14] px-6 py-4">
+          <div className="flex items-center gap-3.5">
+            <div className="border-accent/25 bg-accent/12 text-accent flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border">
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"
+                />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <h2 id="invite-modal-title" className="text-base font-bold text-white">
+                Invite Members
+              </h2>
+              <p className="mt-0.5 truncate text-xs text-zinc-400">
+                Share access to <span className="font-medium text-zinc-200">{subjectName}</span>
+              </p>
+            </div>
+          </div>
+
           <button
+            type="button"
             onClick={handleClose}
-            className="rounded-full p-2 text-gray-400 transition-all hover:bg-white/10 hover:text-white"
+            className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white"
+            aria-label="Close invite modal"
           >
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
         </div>
 
-        {/* Content */}
-        <div className="p-5">
-          {/* Room Info */}
-          <div className="mb-5 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20">
-              <svg className="h-5 w-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+        {/* Body */}
+        <div className="space-y-5 px-6 py-5">
+          {/* Invite Code */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <label className="text-xs font-semibold text-zinc-200">Invite Code</label>
+              <span className="text-[11px] text-zinc-500">10 characters</span>
+            </div>
+            <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#07090e] p-1.5 pl-4">
+              <code className="text-accent flex-1 truncate font-mono text-lg font-bold tracking-[0.22em]">
+                {inviteCode || '----------'}
+              </code>
+              <button
+                type="button"
+                onClick={() => handleCopy('code', inviteCode)}
+                disabled={!inviteCode}
+                className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
+                  copiedTarget === 'code'
+                    ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                    : 'border-white/[0.08] bg-[#141926] text-zinc-200 hover:border-white/[0.16] hover:bg-[#1a2030] hover:text-white'
+                }`}
+              >
+                {copiedTarget === 'code' ? (
+                  <>
+                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
+                      />
+                    </svg>
+                    <span>Copy Code</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Direct Invite Link */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <label className="text-xs font-semibold text-zinc-200">Direct Invite Link</label>
+              <span className="text-[11px] text-zinc-500">One-click join URL</span>
+            </div>
+            <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#07090e] p-1.5 pl-3.5">
+              <p className="min-w-0 flex-1 truncate font-mono text-xs text-zinc-300">
+                {inviteLink || `/join/${inviteCode}`}
+              </p>
+              <button
+                type="button"
+                onClick={() => handleCopy('link', inviteLink)}
+                disabled={!inviteLink}
+                className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
+                  copiedTarget === 'link'
+                    ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                    : 'border-white/[0.08] bg-[#141926] text-zinc-200 hover:border-white/[0.16] hover:bg-[#1a2030] hover:text-white'
+                }`}
+              >
+                {copiedTarget === 'link' ? (
+                  <>
+                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"
+                      />
+                    </svg>
+                    <span>Copy Link</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Info Callout */}
+          <div className="flex items-start gap-3 rounded-xl border border-white/[0.07] bg-[#111520] px-3.5 py-3">
+            <div className="bg-accent/15 text-accent mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg">
+              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
               </svg>
             </div>
-            <div>
-              <p className="text-sm text-gray-400">Invite others to</p>
-              <p className="font-medium text-white">{subjectName}</p>
-            </div>
+            <p className="text-xs leading-relaxed text-zinc-400">
+              People using this code or link can submit a join request for this room. You can
+              regenerate the code anytime in <span className="font-semibold text-zinc-200">Room Settings</span>.
+            </p>
           </div>
+        </div>
 
-          {/* Invite Code Section */}
-          <div className="mb-4">
-            <label className="mb-2 block text-sm font-medium text-gray-400">Invite Code</label>
-            <div
-              onClick={copyCode}
-              className="group flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-white/10 bg-black/30 p-4 transition-all hover:border-yellow-500/30 hover:bg-black/50"
-            >
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-yellow-500/10">
-                <svg className="h-5 w-5 text-yellow-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-                </svg>
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="font-mono text-xl font-bold tracking-wider text-white">
-                  {inviteCode}
-                </p>
-                <p className="mt-0.5 text-xs text-gray-500">
-                  10-character code
-                </p>
-              </div>
-              <button className="flex items-center gap-1.5 rounded-lg bg-yellow-500/20 px-3 py-2 text-sm font-medium text-yellow-400 transition-all group-hover:bg-yellow-500 group-hover:text-white">
-                {copiedCode ? (
-                  <>
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                    Copied!
-                  </>
-                ) : (
-                  <>
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                    </svg>
-                    Copy
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Invite Link Section */}
-          <div className="mb-4">
-            <label className="mb-2 block text-sm font-medium text-gray-400">Invite Link</label>
-            <div
-              onClick={copyLink}
-              className="group flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-white/10 bg-black/30 p-4 transition-all hover:border-emerald-500/30 hover:bg-black/50"
-            >
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10">
-                <svg className="h-5 w-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                </svg>
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-mono text-sm text-white">
-                  {inviteLink}
-                </p>
-                <p className="mt-0.5 text-xs text-gray-500">
-                  Direct join link
-                </p>
-              </div>
-              <button className="flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-2 text-sm font-medium text-emerald-400 transition-all group-hover:bg-emerald-500 group-hover:text-white">
-                {copiedLink ? (
-                  <>
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                    Copied!
-                  </>
-                ) : (
-                  <>
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                    </svg>
-                    Copy
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Done Button */}
+        {/* Footer */}
+        <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.07] bg-[#0a0d14] px-6 py-4">
           <button
+            type="button"
             onClick={handleClose}
-            className="w-full rounded-xl border border-white/10 bg-white/5 px-6 py-3 font-medium text-white transition-all hover:bg-white/10"
+            className="rounded-xl border border-white/[0.08] bg-[#141926] px-4 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-white/[0.16] hover:bg-[#1a2030]"
           >
-            Done
+            Close
+          </button>
+          <button
+            type="button"
+            onClick={() => handleCopy('link', inviteLink)}
+            disabled={!inviteLink}
+            className="bg-accent hover:bg-accent-dark inline-flex items-center gap-2 rounded-xl px-5 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-40"
+          >
+            {copiedTarget === 'link' ? 'Invite Link Copied!' : 'Copy Invite Link'}
           </button>
         </div>
       </div>
@@ -212,4 +274,3 @@ export function InviteModal({ isOpen, onClose, inviteCode, subjectName }: Invite
 }
 
 export default InviteModal;
-

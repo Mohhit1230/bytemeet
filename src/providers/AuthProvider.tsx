@@ -25,7 +25,11 @@ import {
   CHECK_EMAIL,
 } from '@/lib/graphql/operations';
 import { clearAuthCookies } from '@/lib/auth/cookies';
-import { clearDashboardSubjectsCache } from '@/lib/roomSessionCache';
+import {
+  getSessionUserCache,
+  setSessionUserCache,
+  clearAllSessionCaches,
+} from '@/lib/roomSessionCache';
 
 // =============================================================================
 // TYPES
@@ -136,12 +140,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
     if (authToken) {
       localStorage.setItem('authToken', authToken);
     }
+    setSessionUserCache(userData);
   }
 
   function clearPersistedUser() {
     if (typeof window === 'undefined') return;
     localStorage.removeItem('user');
     localStorage.removeItem('authToken');
+    clearAllSessionCaches();
   }
 
   function cleanOAuthUrl() {
@@ -198,9 +204,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
       cleanOAuthUrl();
     }
 
+    // Check sessionStorage first (unless returning from OAuth callback)
+    const cachedToken = localStorage.getItem('authToken');
+    const sessionUser = authParam !== 'success' ? getSessionUserCache<User>() : null;
+
+    if (sessionUser && cachedToken) {
+      setUser(sessionUser);
+      localStorage.setItem('user', JSON.stringify(sessionUser));
+      setHasAttemptedInitialFetch(true);
+      setIsHydrated(true);
+      return;
+    }
+
     // Load cached user for faster initial render
     const cachedUser = localStorage.getItem('user');
-    const cachedToken = localStorage.getItem('authToken');
 
     if (cachedUser && cachedToken) {
       try {
@@ -237,17 +254,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     skip: !shouldFetchUser,
   });
 
-  // Mark initial fetch as attempted when query completes
+  // Handle initial GET_ME verification response before releasing loading state
   useEffect(() => {
-    if (isHydrated && !hasAttemptedInitialFetch && !meLoading) {
-      console.log('[AuthProvider] Initial fetch completed');
-      setHasAttemptedInitialFetch(true);
-      cleanOAuthUrl();
-    }
-  }, [isHydrated, hasAttemptedInitialFetch, meLoading]);
+    if (!isHydrated || hasAttemptedInitialFetch || meLoading) return;
 
-  // Handle successful user fetch
-  useEffect(() => {
     if (meData?.me) {
       console.log('[AuthProvider] User data received:', (meData.me as { username: string }).username);
       const userData = normalizeUser(meData.me);
@@ -259,12 +269,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       } else {
         persistUser(userData);
       }
-    }
-  }, [meData]);
-
-  // Handle auth errors
-  useEffect(() => {
-    if (meError) {
+    } else if (meData && !meData.me) {
+      console.warn('[AuthProvider] Token/cookie invalid or expired (me is null), clearing session');
+      setUser(null);
+      clearPersistedUser();
+    } else if (meError) {
       console.log('[AuthProvider] Query error:', meError.message);
 
       const errorMessage = meError.message.toLowerCase();
@@ -280,7 +289,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
         clearPersistedUser();
       }
     }
-  }, [meError]);
+
+    setHasAttemptedInitialFetch(true);
+    cleanOAuthUrl();
+  }, [isHydrated, hasAttemptedInitialFetch, meLoading, meData, meError]);
 
   // =============================================================================
   // MUTATIONS
@@ -362,7 +374,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
       await client.clearStore();
       setUser(null);
       clearPersistedUser();
-      clearDashboardSubjectsCache();
       clearAuthCookies();
       router.push('/login');
     }
@@ -456,7 +467,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // LOADING STATE
   // =============================================================================
 
-  const loading = !isHydrated || (shouldFetchUser && meLoading) || loginLoading || registerLoading || updateLoading;
+  const loading =
+    !isHydrated ||
+    !hasAttemptedInitialFetch ||
+    loginLoading ||
+    registerLoading ||
+    updateLoading;
 
   console.log('[AuthProvider] State:', {
     isHydrated,

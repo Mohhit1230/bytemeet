@@ -100,7 +100,7 @@ export function MessageBubble({
         <div
           className={`inline-block rounded-2xl px-4 py-2.5 ${isOwnMessage
             ? 'from-accent to-accent-dark rounded-tr-md bg-linear-to-br text-white'
-            : 'rounded-tl-md border border-white/10 bg-white/5 text-gray-200'
+            : 'bg-room-elevated rounded-tl-md border border-white/[0.08] text-zinc-100'
             }`}
         >
           <p className="text-sm leading-relaxed wrap-break-word whitespace-pre-wrap">

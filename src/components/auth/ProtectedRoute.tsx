@@ -10,6 +10,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { WorkspaceLoader } from '@/components/ui/WorkspaceLoader';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -31,12 +32,10 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   // Show loading state
   if (loading) {
     return (
-      <div className="bg-bg-500 flex min-h-screen items-center justify-center">
-        <div className="space-y-4 text-center">
-          <div className="border-accent mx-auto h-12 w-12 animate-spin rounded-full border-4 border-t-transparent" />
-          <p className="text-gray-400">Loading...</p>
-        </div>
-      </div>
+      <WorkspaceLoader
+        title="Loading workspace"
+        subtitle="Verifying your session..."
+      />
     );
   }
 

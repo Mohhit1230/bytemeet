@@ -15,6 +15,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useApproveRequestMutation, useRejectRequestMutation } from '@/hooks/queries';
 import api from '@/lib/api';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { getRoomCache, setRoomCache } from '@/lib/roomSessionCache';
 
 // Local notification interface that works with both hooks and provider notifications
 interface LocalNotification {
@@ -83,11 +84,15 @@ const NotificationItem = ({
     queryKey: ['subject-pending', subjectId],
     queryFn: async () => {
       if (!subjectId) return [];
+      const cached = getRoomCache<any[]>(subjectId, 'pending_requests');
+      if (cached !== null) return cached;
       const res = await api.get(`/subjects/${subjectId}/pending-requests`);
-      return res.data.success ? res.data.data : [];
+      const list = res.data.success ? res.data.data : [];
+      setRoomCache(subjectId, 'pending_requests', list);
+      return list;
     },
     enabled: shouldFetch,
-    staleTime: 1000 * 60 * 5,
+    staleTime: Infinity,
   });
 
   if (shouldFetch && pendingMembers && pendingMembers.length > 0) {

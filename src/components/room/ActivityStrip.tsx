@@ -39,7 +39,7 @@ export function ActivityStrip({ members }: ActivityStripProps) {
   return (
     <div
       ref={stripRef}
-      className="flex w-12 shrink-0 flex-col items-center border-l border-white/4 bg-linear-to-b from-[#0c0c0e]/50 to-[#09090b]/80 py-12"
+      className="bg-room-sidebar flex w-12 shrink-0 flex-col items-center rounded-2xl border border-white/[0.06] py-12"
     >
       {/* Members Section */}
       <div className="scrollbar-hide flex flex-1 flex-col items-center gap-3 overflow-y-auto py-2">

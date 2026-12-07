@@ -7,7 +7,7 @@
 
 'use client';
 
-import React, { createContext, useContext, useCallback } from 'react';
+import React, { createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useApolloClient } from '@apollo/client/react';
 import {
   GET_NOTIFICATIONS,
@@ -18,6 +18,10 @@ import {
 } from '@/lib/graphql/operations';
 import { useToast } from '@/components/ui/Toast';
 import { useAuth } from './AuthProvider';
+import {
+  getSessionNotificationsCache,
+  setSessionNotificationsCache,
+} from '@/lib/roomSessionCache';
 
 // =============================================================================
 // TYPES
@@ -166,17 +170,31 @@ interface NotificationProviderProps {
 export function NotificationProvider({ children }: NotificationProviderProps) {
   const { user } = useAuth();
   const { error: showError, success: showSuccess } = useToast();
-  // const client = useApolloClient();
+  const client = useApolloClient();
+  const userId = user?.id || user?._id || '';
+
+  const [sessionCache, setSessionCache] = useState<{
+    nodes: NotificationNode[];
+    unreadCount: number;
+  } | null>(() => (userId ? getSessionNotificationsCache(userId) : null));
+  const [refetching, setRefetching] = useState(false);
+
+  const hasInitialSessionCache = useMemo(
+    () => Boolean(userId && getSessionNotificationsCache(userId) !== null),
+    [userId]
+  );
+
+  useEffect(() => {
+    setSessionCache(userId ? getSessionNotificationsCache(userId) : null);
+  }, [userId]);
 
   // =============================================================================
-  // GRAPHQL OPERATIONS
+  // GRAPHQL OPERATIONS (Fetched once per session, then served from sessionStorage)
   // =============================================================================
 
-  // Query notifications with polling for real-time updates
   const {
     data: notificationsData,
     loading: notificationsLoading,
-    refetch: refetchNotifications,
   } = useQuery<GetNotificationsResponse>(GET_NOTIFICATIONS, {
     variables: {
       filter: {
@@ -185,19 +203,28 @@ export function NotificationProvider({ children }: NotificationProviderProps) {
         skip: 0,
       },
     },
-    skip: !user,
-    pollInterval: 30000, // Poll every 30 seconds
-    fetchPolicy: 'cache-and-network',
+    skip: !userId || hasInitialSessionCache,
+    fetchPolicy: 'cache-first',
   });
 
-  // Query unread count
-  const { data: unreadData, refetch: refetchUnread } = useQuery<{
+  const { data: unreadData } = useQuery<{
     unreadNotificationCount: number;
   }>(GET_UNREAD_COUNT, {
-    skip: !user,
-    pollInterval: 30000,
-    fetchPolicy: 'cache-and-network',
+    skip: !userId || hasInitialSessionCache,
+    fetchPolicy: 'cache-first',
   });
+
+  useEffect(() => {
+    if (!userId || !notificationsData?.notifications?.nodes) return;
+    const nodes = notificationsData.notifications.nodes;
+    const unreadCount =
+      unreadData?.unreadNotificationCount ??
+      notificationsData.notifications.unreadCount ??
+      nodes.filter((n) => !n.isRead).length;
+    const payload = { nodes, unreadCount };
+    setSessionCache(payload);
+    setSessionNotificationsCache(userId, payload);
+  }, [userId, notificationsData, unreadData]);
 
   // Mutations
   const [markReadMutation] = useMutation(MARK_NOTIFICATIONS_READ);
@@ -233,14 +260,28 @@ export function NotificationProvider({ children }: NotificationProviderProps) {
           },
         });
 
-        // Refetch unread count
-        refetchUnread();
+        if (userId) {
+          const current = getSessionNotificationsCache<{
+            nodes: NotificationNode[];
+            unreadCount: number;
+          }>(userId);
+          if (current) {
+            const idSet = new Set(ids);
+            const updatedNodes = current.nodes.map((n) =>
+              idSet.has(n.id) ? { ...n, isRead: true } : n
+            );
+            const unreadCount = updatedNodes.filter((n) => !n.isRead).length;
+            const next = { nodes: updatedNodes, unreadCount };
+            setSessionCache(next);
+            setSessionNotificationsCache(userId, next);
+          }
+        }
       } catch (error) {
         console.error('Failed to mark notifications as read:', error);
         showError('Failed to mark as read');
       }
     },
-    [markReadMutation, refetchUnread, showError]
+    [markReadMutation, userId, showError]
   );
 
   const markAllAsRead = useCallback(async () => {
@@ -255,14 +296,25 @@ export function NotificationProvider({ children }: NotificationProviderProps) {
         },
       });
 
-      // Refetch to get updated data
-      refetchNotifications();
-      refetchUnread();
+      if (userId) {
+        const current = getSessionNotificationsCache<{
+          nodes: NotificationNode[];
+          unreadCount: number;
+        }>(userId);
+        if (current) {
+          const next = {
+            nodes: current.nodes.map((n) => ({ ...n, isRead: true })),
+            unreadCount: 0,
+          };
+          setSessionCache(next);
+          setSessionNotificationsCache(userId, next);
+        }
+      }
     } catch (error) {
       console.error('Failed to mark all as read:', error);
       showError('Failed to mark all as read');
     }
-  }, [markAllMutation, refetchNotifications, refetchUnread, showError]);
+  }, [markAllMutation, userId, showError]);
 
   const deleteNotification = useCallback(
     async (id: string) => {
@@ -283,31 +335,71 @@ export function NotificationProvider({ children }: NotificationProviderProps) {
           },
         });
 
+        if (userId) {
+          const current = getSessionNotificationsCache<{
+            nodes: NotificationNode[];
+            unreadCount: number;
+          }>(userId);
+          if (current) {
+            const updatedNodes = current.nodes.filter((n) => n.id !== id);
+            const unreadCount = updatedNodes.filter((n) => !n.isRead).length;
+            const next = { nodes: updatedNodes, unreadCount };
+            setSessionCache(next);
+            setSessionNotificationsCache(userId, next);
+          }
+        }
+
         showSuccess('Notification deleted');
       } catch (error) {
         console.error('Failed to delete notification:', error);
         showError('Failed to delete notification');
       }
     },
-    [deleteMutation, showSuccess, showError]
+    [deleteMutation, userId, showSuccess, showError]
   );
 
-  const refetch = useCallback(() => {
-    refetchNotifications();
-    refetchUnread();
-  }, [refetchNotifications, refetchUnread]);
+  const refetch = useCallback(async () => {
+    if (!userId) return;
+    setRefetching(true);
+    try {
+      const [notifRes, unreadRes] = await Promise.all([
+        client.query<GetNotificationsResponse>({
+          query: GET_NOTIFICATIONS,
+          variables: { filter: { unreadOnly: false, limit: 50, skip: 0 } },
+          fetchPolicy: 'network-only',
+        }),
+        client.query<{ unreadNotificationCount: number }>({
+          query: GET_UNREAD_COUNT,
+          fetchPolicy: 'network-only',
+        }),
+      ]);
+      const nodes = notifRes.data?.notifications?.nodes || [];
+      const unreadCount = unreadRes.data?.unreadNotificationCount || 0;
+      const payload = { nodes, unreadCount };
+      setSessionCache(payload);
+      setSessionNotificationsCache(userId, payload);
+    } catch (error) {
+      console.error('Failed to refetch notifications:', error);
+    } finally {
+      setRefetching(false);
+    }
+  }, [client, userId]);
 
   // =============================================================================
   // CONTEXT VALUE
   // =============================================================================
 
+  const resolvedNodes = sessionCache?.nodes ?? notificationsData?.notifications?.nodes ?? [];
+  const resolvedUnreadCount =
+    sessionCache?.unreadCount ?? unreadData?.unreadNotificationCount ?? 0;
+
   const value: NotificationContextType = {
-    notifications: (notificationsData?.notifications?.nodes || []).map((n: NotificationNode) => ({
+    notifications: resolvedNodes.map((n: NotificationNode) => ({
       ...n,
       _id: n.id,
     })),
-    unreadCount: unreadData?.unreadNotificationCount || 0,
-    loading: notificationsLoading,
+    unreadCount: resolvedUnreadCount,
+    loading: refetching || (!hasInitialSessionCache && sessionCache === null && notificationsLoading),
     markAsRead,
     markAllAsRead,
     deleteNotification,

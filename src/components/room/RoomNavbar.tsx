@@ -9,6 +9,7 @@ import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useToast } from '@/components/ui/Toast';
 import { InviteModal } from '../subject/InviteModal';
 import type { ActiveSection } from './RoomLayout';
+import type { RoomUnreadCounts } from '@/hooks/useRoomUnreadChats';
 import type { Subject, SubjectMember } from '@/types/database';
 
 interface RoomNavbarProps {
@@ -21,6 +22,7 @@ interface RoomNavbarProps {
   showRightPanel?: boolean;
   onToggleRightPanel?: () => void;
   members?: SubjectMember[];
+  unreadCounts?: RoomUnreadCounts;
 }
 
 const mobileNavItems: { id: ActiveSection; label: string; icon: React.ReactNode }[] = [
@@ -88,6 +90,7 @@ export function RoomNavbar({
   showRightPanel = false,
   onToggleRightPanel,
   members = [],
+  unreadCounts,
 }: RoomNavbarProps) {
   const router = useRouter();
   const navRef = useRef<HTMLDivElement>(null);
@@ -171,11 +174,17 @@ export function RoomNavbar({
               <div className="bg-room-well flex items-center gap-1 rounded-xl border border-white/[0.06] p-1">
                 {mobileNavItems.map((item) => {
                   const isActive = activeSection === item.id;
+                  const unreadCount =
+                    item.id === 'ai'
+                      ? unreadCounts?.ai || 0
+                      : item.id === 'chat'
+                        ? unreadCounts?.chat || 0
+                        : 0;
                   return (
                     <button
                       key={item.id}
                       onClick={() => onSectionChange(item.id)}
-                      className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all ${
+                      className={`relative flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all ${
                         isActive
                           ? 'bg-accent/15 text-accent'
                           : 'text-zinc-400 hover:text-zinc-200'
@@ -183,6 +192,11 @@ export function RoomNavbar({
                     >
                       {item.icon}
                       <span className="hidden xs:inline">{item.label}</span>
+                      {unreadCount > 0 && (
+                        <span className="bg-accent inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] leading-none font-bold text-white">
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </span>
+                      )}
                     </button>
                   );
                 })}

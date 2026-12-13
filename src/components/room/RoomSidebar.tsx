@@ -4,6 +4,7 @@ import React, { useRef, useEffect } from 'react';
 import gsap from 'gsap';
 import { useRouter } from 'next/navigation';
 import type { ActiveSection } from './RoomLayout';
+import type { RoomUnreadCounts } from '@/hooks/useRoomUnreadChats';
 import type { Subject } from '@/types/database';
 
 interface RoomSidebarProps {
@@ -12,6 +13,7 @@ interface RoomSidebarProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   subject: Subject & { myRole?: string; role?: string };
+  unreadCounts?: RoomUnreadCounts;
 }
 
 interface NavItem {
@@ -44,7 +46,7 @@ const navItems: NavItem[] = [
   },
   {
     id: 'chat',
-    label: 'Team Chat',
+    label: 'Group Chat',
     description: 'Group messages',
     icon: (
       <svg
@@ -110,6 +112,7 @@ export function RoomSidebar({
   collapsed,
   onToggleCollapse,
   subject,
+  unreadCounts,
 }: RoomSidebarProps) {
   const router = useRouter();
   const sidebarRef = useRef<HTMLDivElement>(null);
@@ -192,12 +195,24 @@ export function RoomSidebar({
 
         {navItems.map((item) => {
           const isActive = activeSection === item.id;
+          const unreadCount =
+            item.id === 'ai'
+              ? unreadCounts?.ai || 0
+              : item.id === 'chat'
+                ? unreadCounts?.chat || 0
+                : 0;
 
           return (
             <button
               key={item.id}
               onClick={() => onSectionChange(item.id)}
-              title={collapsed ? item.label : undefined}
+              title={
+                collapsed
+                  ? unreadCount > 0
+                    ? `${item.label} (${unreadCount} unread)`
+                    : item.label
+                  : undefined
+              }
               className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
                 collapsed ? 'justify-center' : ''
               } ${
@@ -212,22 +227,36 @@ export function RoomSidebar({
               )}
 
               <span
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
                   isActive
                     ? 'bg-accent/15 text-accent'
                     : 'bg-white/[0.03] text-zinc-400 group-hover:bg-white/[0.06] group-hover:text-zinc-200'
                 }`}
               >
                 {item.icon}
+                {unreadCount > 0 && collapsed && (
+                  <span
+                    className="bg-accent absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-black"
+                    aria-label={`${unreadCount} unread`}
+                  />
+                )}
               </span>
 
               {!collapsed && (
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm leading-tight font-semibold">{item.label}</p>
                   <p className="mt-0.5 truncate text-[11px] font-normal text-zinc-500">
-                    {item.description}
+                    {unreadCount > 0
+                      ? `${unreadCount} unread ${unreadCount === 1 ? 'message' : 'messages'}`
+                      : item.description}
                   </p>
                 </div>
+              )}
+
+              {!collapsed && unreadCount > 0 && (
+                <span className="bg-accent shadow-accent/30 inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] leading-none font-bold text-white shadow-sm">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
               )}
             </button>
           );

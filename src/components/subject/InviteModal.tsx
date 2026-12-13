@@ -7,6 +7,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import gsap from 'gsap';
 
 interface InviteModalProps {
@@ -88,11 +89,11 @@ export function InviteModal({ isOpen, onClose, inviteCode, subjectName }: Invite
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="invite-modal-title"
@@ -269,7 +270,8 @@ export function InviteModal({ isOpen, onClose, inviteCode, subjectName }: Invite
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

@@ -17,6 +17,7 @@ import { AIChat } from '../chat/AIChat';
 import { Canvas } from '../canvas/Canvas';
 import { SubjectSettings } from '../subject/SubjectSettings';
 import { useIsSmallScreen } from '@/hooks/useMediaQuery';
+import { useRoomUnreadChats } from '@/hooks/useRoomUnreadChats';
 import type { Subject, SubjectMember } from '@/types/database';
 
 interface RoomLayoutProps {
@@ -28,7 +29,7 @@ type RightPanelSection = 'ai' | 'chat' | 'canvas';
 
 const rightPanelOptions: { id: RightPanelSection; label: string }[] = [
   { id: 'ai', label: 'AI Tutor' },
-  { id: 'chat', label: 'Team Chat' },
+  { id: 'chat', label: 'Group Chat' },
   { id: 'canvas', label: 'Canvas' },
 ];
 
@@ -142,7 +143,7 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
   const getSectionTitle = () => {
     switch (activeSection) {
       case 'chat':
-        return 'Team Chat';
+        return 'Group Chat';
       case 'video':
         return 'Video Call';
       case 'ai':
@@ -176,6 +177,33 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
   };
 
   const isSplitOpen = showRightPanel && !isSmallScreen;
+  const isAiVisible = activeSection === 'ai' || (isSplitOpen && rightSection === 'ai');
+  const isChatVisible = activeSection === 'chat' || (isSplitOpen && rightSection === 'chat');
+  const { unreadCounts, markChatRead } = useRoomUnreadChats({
+    subjectId: subject.id,
+    isAiVisible,
+    isChatVisible,
+  });
+
+  const handleSectionSelect = useCallback(
+    (next: ActiveSection) => {
+      handleSectionChange(next);
+      if (next === 'ai' || next === 'chat') {
+        markChatRead(next);
+      }
+    },
+    [handleSectionChange, markChatRead]
+  );
+
+  const handleToggleRightPanel = useCallback(() => {
+    setShowRightPanel((prev) => {
+      const nextOpen = !prev;
+      if (nextOpen && (rightSection === 'ai' || rightSection === 'chat')) {
+        markChatRead(rightSection);
+      }
+      return nextOpen;
+    });
+  }, [rightSection, markChatRead]);
 
   return (
     <div
@@ -186,10 +214,11 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
       {!isSmallScreen && (
         <RoomSidebar
           activeSection={activeSection}
-          onSectionChange={handleSectionChange}
+          onSectionChange={handleSectionSelect}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setManualSidebarState(!sidebarCollapsed)}
           subject={subject}
+          unreadCounts={unreadCounts}
         />
       )}
 
@@ -201,10 +230,11 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
           onOpenSettings={() => setSettingsOpen(true)}
           isSmallScreen={isSmallScreen}
           activeSection={activeSection}
-          onSectionChange={handleSectionChange}
+          onSectionChange={handleSectionSelect}
           showRightPanel={showRightPanel}
-          onToggleRightPanel={() => setShowRightPanel((prev) => !prev)}
+          onToggleRightPanel={handleToggleRightPanel}
           members={approvedMembers}
+          unreadCounts={unreadCounts}
         />
 
         {/* Workspace Stage */}
@@ -253,19 +283,37 @@ export function RoomLayout({ subject }: RoomLayoutProps) {
                 <div className="flex items-center gap-1 rounded-lg bg-white/[0.03] p-0.5">
                   {rightPanelOptions
                     .filter((opt) => opt.id !== activeSection)
-                    .map((opt) => (
-                      <button
-                        key={opt.id}
-                        onClick={() => setRightSection(opt.id)}
-                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                          rightSection === opt.id
-                            ? 'bg-room-elevated text-white shadow-sm'
-                            : 'text-zinc-400 hover:text-zinc-200'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+                    .map((opt) => {
+                      const optUnread =
+                        opt.id === 'ai'
+                          ? unreadCounts.ai
+                          : opt.id === 'chat'
+                            ? unreadCounts.chat
+                            : 0;
+                      return (
+                        <button
+                          key={opt.id}
+                          onClick={() => {
+                            setRightSection(opt.id);
+                            if (opt.id === 'ai' || opt.id === 'chat') {
+                              markChatRead(opt.id);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                            rightSection === opt.id
+                              ? 'bg-room-elevated text-white shadow-sm'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {optUnread > 0 && (
+                            <span className="bg-accent inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] leading-none font-bold text-white">
+                              {optUnread > 99 ? '99+' : optUnread}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                 </div>
 
                 <div className="flex items-center gap-1">
